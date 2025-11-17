@@ -1,0 +1,66 @@
+{
+  "manifest_version": 3,
+  "name": "Chrome插件iframe通信示例",
+  "version": "1.1",
+  "description": "通过iframe打开目标网页并实现按钮点击与background通信的Chrome插件",
+  "action": {
+    "default_icon": {
+      "16": "icons/icon16.svg",
+      "48": "icons/icon48.svg",
+      "128": "icons/icon128.svg"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.tiktokshopglobalselling.com/*",
+        "*://*.tiktok.com/seller/im*",
+        "*://*.tiktokglobalshop.com/seller/im*",
+        "*://*.tokopedia.com/seller/im*",
+        "*://*.tiktokshopglobalselling.com/connection/*",
+        "*://*.tiktokshopglobalselling.com/affiliate/*"
+      ],
+      "js": [
+        "aiCon.js"
+      ]
+    }
+  ],
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "alarms",
+    "tabs",
+    "clipboardWrite",
+    "system.display",
+    "declarativeNetRequest"
+  ],
+  "host_permissions": [
+    "*://addon.ainop.live/*",
+    "*://*.tiktok.com/*",
+    "*://*.tiktokglobalshop.com/*",
+    "*://*.tiktokshopglobalselling.com/*",
+    "*://*.tokopedia.com/*"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "popup.html",
+        "test-target.html",
+        "page-context-script.js",
+        "sendMsg.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.svg",
+    "48": "icons/icon48.svg",
+    "128": "icons/icon128.svg"
+  }
+}

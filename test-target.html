@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>测试目标页面A</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+            background-color: #f9f9f9;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .button-group {
+            margin: 20px 0;
+        }
+        button {
+            padding: 10px 20px;
+            margin-right: 10px;
+            margin-bottom: 10px;
+            border: 1px solid #ccc;
+            background-color: #fff;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        button:hover {
+            background-color: #f0f0f0;
+        }
+        .status-box {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #e8f4f8;
+            border: 1px solid #bce8f1;
+            border-radius: 4px;
+        }
+        .highlight {
+            background-color: #fff3cd;
+            padding: 10px;
+            border-radius: 4px;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+<h1>测试目标页面A</h1>
+<p>这是一个用于测试Chrome插件iframe通信功能的目标页面。</p>
+<p>点击下方按钮将会触发与Chrome插件的通信。</p>
+<button onclick="getTiktokTabs()" style="padding: 10px; background-color: #e8f4f8; border: 1px solid #bce8f1; border-radius: 4px;">获取tab中包含tiktok的所有标签页</button>
+<button onclick="getProductList()" style="padding: 10px; background-color: #e8f4f8; border: 1px solid #bce8f1; border-radius: 4px;">获取商品列表</button>
+<button onclick="getOptionList()" style="padding: 10px; background-color: #e8f4f8; border: 1px solid #bce8f1; border-radius: 4px;">获取查找达人筛选数据</button>
+<button onclick="getCreatorList()" style="padding: 10px; background-color: #e8f4f8; border: 1px solid #bce8f1; border-radius: 4px;">获取查找达人列表</button>
+<button onclick="openMessageWindow()" style="padding: 10px; background-color: #e8f4f8; border: 1px solid #bce8f1; border-radius: 4px;">打开消息窗口</button>
+<button onclick="closeMessageWindow()" style="padding: 10px; background-color: #e8f4f8; border: 1px solid #bce8f1; border-radius: 4px;">关闭消息窗口</button>
+<button onclick="sendMessage()" style="padding: 10px; background-color: #e8f4f8; border: 1px solid #bce8f1; border-radius: 4px;">发送消息</button>
+<button onclick="getCookies()" style="padding: 10px; background-color: #e8f4f8; border: 1px solid #bce8f1; border-radius: 4px;">获取cookies</button>
+<button onclick="getLocalStorage()" style="padding: 10px; background-color: #e8f4f8; border: 1px solid #bce8f1; border-radius: 4px;">获取localStorage</button>
+
+<div class="status-box">
+    <h3>通信状态</h3>
+    <p>本页面已准备好与Chrome插件进行通信。</p>
+    <p class="highlight">当您点击上方按钮时，操作将通过iframe传达给Chrome插件的background.js进行处理。</p>
+</div>
+
+<div id="message-display" class="status-box" style="display: none;">
+    <h3>接收到的消息</h3>
+    <div id="messages"></div>
+</div>
+
+<script src="test-target.js"></script>
+
+</body>
+</html>

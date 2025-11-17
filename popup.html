@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chrome插件示例 - iframe通信</title>
+  <style>
+    body {
+      width: 800px;
+      height: 600px;
+      padding: 0;
+      margin: 0;
+      font-family: Arial, sans-serif;
+      overflow: hidden;
+    }
+    .iframe-container {
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+    iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+    }
+    #message-box {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      right: 10px;
+      background-color: rgba(255, 255, 255, 0.9);
+      padding: 10px;
+      border-radius: 4px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+      font-size: 12px;
+      max-height: 100px;
+      overflow-y: auto;
+    }
+    .close-btn {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      background: none;
+      border: none;
+      cursor: pointer;
+      font-size: 14px;
+      color: #666;
+    }
+  </style>
+</head>
+<body>
+  <div class="iframe-container">
+    <iframe id="target-iframe" src="http://addon.ainop.live/test-target.html"></iframe>
+    <div id="message-box">
+      <button class="close-btn">×</button>
+      <div id="messages"></div>
+    </div>
+  </div>
+  
+  <script src="js/dev.js"></script>
+</body>
+</html>
