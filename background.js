@@ -386,12 +386,35 @@ async function getProductList(request) {
         if (tabs.length === 0) {
             console.warn('未找到目标页面，无法获取店铺信息');
             resetSendState();
-            return { success: false, error: '未找到目标页面，无法获取店铺信息' };
+            return {success: false, error: '未找到目标页面，无法获取店铺信息'};
         }
         const tab = tabs[0];
 
+        // 获取店铺信息
+        const accountInfo = await new Promise(resolve => {
+            chrome.tabs.sendMessage(tab.id, {type: "getAccountInfo"}, (response) => {
+                if (response && response.success && response.data.code === 0) {
+                    resolve(response.data);
+                } else {
+                    resolve(null);
+                }
+            });
+        });
+
+        if (!accountInfo) {
+            console.error("获取店铺信息失败");
+            resetSendState();
+            return {success: false, error: '获取店铺信息失败'};
+        }
+
+        console.log("获取店铺信息成功:", accountInfo)
+
         const productList = await new Promise(resolve => {
-            chrome.tabs.sendMessage(tab.id, request, (response) => {
+            const requestData = {
+                ...request,
+                oec_seller_id: accountInfo.binding_seller_id
+            };
+            chrome.tabs.sendMessage(tab.id, requestData, (response) => {
                 if (response && response.success && response.data.code === 0) {
                     resolve(response.data);
                 } else {
@@ -400,14 +423,14 @@ async function getProductList(request) {
             });
         });
         if (productList) {
-            return { success: true, data: productList }; // 返回成功结果
+            return {success: true, data: productList}; // 返回成功结果
         } else {
-            return { success: false, error: '获取商品列表数据失败' };
+            return {success: false, error: '获取商品列表数据失败'};
         }
 
     } catch (error) {
         console.error("获取商品列表失败:", error);
-        return { success: false, error: error.message }; // 返回错误信息
+        return {success: false, error: error.message}; // 返回错误信息
     }
 }
 

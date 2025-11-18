@@ -194,12 +194,12 @@ window.addEventListener('message', function(event) {
     }
 });
 
-async function handleGetProductList(data) {
+async function handleGetProductList(data, oec_seller_id) {
     console.log(`[aiCon.js] handleGetProductList 开始发送请求:`, data);
     try {
         // 构造商品列表请求参数
         const productReq = {
-            url: 'https://affiliate.tiktokshopglobalselling.com/api/v1/affiliate/product_selection/list?user_language=zh-CN&aid=6556&app_name=i18n_ecom_alliance&device_id=0&fp=verify_mi2gi91t_wXDsROS6_XDmq_4Cdz_94Gg_hUOVlGLi60PU&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+(Windows+NT+10.0%3B+Win64%3B+x64)+AppleWebKit%2F537.36+(KHTML,+like+Gecko)+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai&oec_seller_id=7495901452168825051&shop_region=US&msToken=z6XLAbYoKXfegoufN6VAv58iXb9jKcYHRUkiY7ZowquocIAusFOT_lN8GP_795vYh1BLeh06tB_M6eqYz6ZWYGpbNntvc-V-Pkc11xF92BsQ7v5zhkWfmyqn5e3d8nmFNMIXpw==&X-Bogus=DFSzswVLtyJKUBLHCOctAvpJlh/h&X-Gnarly=M8RGu0nu0l8XE3YhOAEif-aSC/cMXzlZy-cy09HSjedCPYGdOuE-t6mrpQjbT3kQJ2FbCe/ynz/28QtX/mROX9Qn/X/ElPAWTh-AxvTJOZ/qh4TRE9kt5llamhAcDoUpgqEtKWIXuELRigWFu3kfW9/50Y1MKze6M-M7HblIiDSUusXrEAuwPccWLMaWpTOVj5I0MeuyLZn7YIicJRnOONcoO5EEvzIjT-ErCDTCmhvMFAZW3uiqS6CaGbaZMQpB0412fK3zwKK5',
+            url: `https://affiliate.tiktokshopglobalselling.com/api/v1/affiliate/product_selection/list?user_language=zh-CN&aid=6556&app_name=i18n_ecom_alliance&device_id=0&fp=verify_mi2gi91t_wXDsROS6_XDmq_4Cdz_94Gg_hUOVlGLi60PU&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+(Windows+NT+10.0%3B+Win64%3B+x64)+AppleWebKit%2F537.36+(KHTML,+like+Gecko)+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai&oec_seller_id=${oec_seller_id}&shop_region=US`,
             method: "POST",
             contentType: "application/json",
             referrer: 'https://affiliate.tiktokshopglobalselling.com/connection/target-invitation/create?enter_from=target_invitation_list&shop_region=US',
