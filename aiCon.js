@@ -87,8 +87,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             })
             return true;
 
-        case 'getProductList':
-            handleGetProductList(request.data).then((response) => {
+        case 'getProductList'://获取产品列表
+            handleGetProductList(request.data, request.oec_seller_id).then((response) => {
                 console.log('aiCon.js收到来自background的getProductList响应：', response);
                 sendResponse({success: true, data: response});
             }).catch(err => {
