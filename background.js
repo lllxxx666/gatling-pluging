@@ -60,7 +60,7 @@ async function executeScriptInTab(tabId, scriptParams) {
         const results = await chrome.scripting.executeScript({
             target: {tabId: tabId},
             world: "MAIN",
-            func: (params,tabId) => {
+            func: (params, tabId) => {
                 // 这里的代码将在目标页面上下文中执行
                 const scriptElement = document.createElement("script");
                 scriptElement.setAttribute("block--1", "");
@@ -102,7 +102,7 @@ async function executeScriptInTab(tabId, scriptParams) {
                 `;
                 document.head.appendChild(scriptElement);
             },
-            args: [serializableParams,tabId]
+            args: [serializableParams, tabId]
         });
         console.log(`成功向标签页 ${tabId} 注入代码`);
         return results;
@@ -145,7 +145,7 @@ async function processCreatorList(creatorList, accountInfo, sendMessageParams) {
             continue;
         }
 
-        sendToPopup('sendMessage','开始处理达人列表', {
+        sendToPopup('sendMessage', '开始处理达人列表', {
             nick_name: creator.handle.value
         });
 
@@ -189,15 +189,15 @@ async function processCreatorList(creatorList, accountInfo, sendMessageParams) {
                                 messageSendState.successCount++;
                                 console.log(`发送成功，当前计数: ${messageSendState.successCount}/${messageSendState.needSendNum}`);
                             }
-                            sendToPopup('sendMessage','开始处理达人列表', {
+                            sendToPopup('sendMessage', '开始处理达人列表', {
                                 nick_name: creator.handle.value,
-                                status:result.success,
+                                status: result.success,
                             });
                         } else {
                             console.log(`达人${creator.creator_oecuid.value}超时未获取到发送结果`);
-                            sendToPopup('sendMessage','开始处理达人列表', {
+                            sendToPopup('sendMessage', '开始处理达人列表', {
                                 nick_name: creator.handle.value,
-                                status:false,
+                                status: false,
                             });
                         }
                         //清理 messageSendResult
@@ -207,9 +207,9 @@ async function processCreatorList(creatorList, accountInfo, sendMessageParams) {
                         resolve();
                     } catch (error) {
                         console.error(`处理达人${creator.creator_oecuid.value}时出错:`, error);
-                        sendToPopup('sendMessage','开始处理达人列表', {
+                        sendToPopup('sendMessage', '开始处理达人列表', {
                             nick_name: creator.handle.value,
-                            status:false,
+                            status: false,
                         });
                         chrome.tabs.remove(newTab.id);
                         resolve(); // 即使出错也继续处理下一个
@@ -218,7 +218,6 @@ async function processCreatorList(creatorList, accountInfo, sendMessageParams) {
             });
         } catch (error) {
             console.error(`打开标签页失败:`, error);
-            continue;
         }
     }
 
@@ -280,7 +279,7 @@ async function fetchNextPageAndSend(accountInfo, sendMessageParams) {
         // 保存当前页码的搜索条件
         await updateSearchData(nextPageSearch);
 
-        sendToPopup('sendMessage','开始处理达人列表', {
+        sendToPopup('sendMessage', '开始处理达人列表', {
             total: creatorListResponse.data.creator_profile_list.length,
             needSendNum: messageSendState.needSendNum
         });
@@ -310,13 +309,13 @@ async function sendMessage(request) {
     // 防止重复处理
     if (messageSendState.isProcessing) {
         console.warn("已有发送任务正在进行中，忽略新请求");
-        return { success: false, error: '已有发送任务正在进行中，忽略新请求' };
+        return {success: false, error: '已有发送任务正在进行中，忽略新请求'};
     }
 
     // 数据验证
     if (!request || !request.send_message) {
         console.error("请求数据不完整，缺少send_message");
-        return { success: false, error: '请求数据不完整，缺少send_message' };
+        return {success: false, error: '请求数据不完整，缺少send_message'};
     }
 
     // 初始化发送状态
@@ -327,7 +326,7 @@ async function sendMessage(request) {
     if (messageSendState.needSendNum <= 0) {
         console.error("need_send_num必须大于0");
         resetSendState();
-        return { success: false, error: '发送数量不能为0' };
+        return {success: false, error: '发送数量不能为0'};
     }
 
     try {
@@ -339,7 +338,7 @@ async function sendMessage(request) {
         if (tabs.length === 0) {
             console.warn('未找到目标页面，无法获取店铺信息');
             resetSendState();
-            return { success: false, error: '未找到目标页面，无法获取店铺信息' };
+            return {success: false, error: '未找到目标页面，无法获取店铺信息'};
         }
         const tab = tabs[0];
 
@@ -357,7 +356,7 @@ async function sendMessage(request) {
         if (!accountInfo) {
             console.error("获取店铺信息失败");
             resetSendState();
-            return { success: false, error: '获取店铺信息失败' };
+            return {success: false, error: '获取店铺信息失败'};
         }
 
         // 从存储获取初始页码
@@ -369,7 +368,7 @@ async function sendMessage(request) {
     } catch (error) {
         console.error("发送消息初始化失败:", error);
         resetSendState();
-        return { success: false, error: '发送消息初始化失败' };
+        return {success: false, error: '发送消息初始化失败'};
     }
 
 }
@@ -434,11 +433,203 @@ async function getProductList(request) {
     }
 }
 
+// 获取店铺信息
+async function getAccountInfo() {
+    try {
+        // 获取店铺信息
+        const tabs = await new Promise(resolve => {
+            chrome.tabs.query({url: ["*://*.tiktokshopglobalselling.com/*"]}, resolve);
+        });
+
+        if (tabs.length === 0) {
+            console.warn('未找到目标页面，无法获取店铺信息');
+            resetSendState();
+            return {success: false, error: '未找到目标页面，无法获取店铺信息'};
+        }
+        const tab = tabs[0];
+
+        // 获取店铺信息
+        const accountInfo = await new Promise(resolve => {
+            chrome.tabs.sendMessage(tab.id, {type: "getAccountInfo"}, (response) => {
+                if (response && response.success && response.data.code === 0) {
+                    resolve(response.data);
+                } else {
+                    resolve(null);
+                }
+            });
+        });
+
+        if (!accountInfo) {
+            console.error("获取店铺信息失败");
+            resetSendState();
+            return {success: false, error: '获取店铺信息失败'};
+        }
+        return {success: true, data: accountInfo};
+
+    } catch (e) {
+        console.error("获取店铺信息失败:", e);
+        return {success: false, error: e.message};
+    }
+}
+
+//获取推荐达人列表
+async function getRecommendedCreators(tabId, oecSellerId) {
+    try {
+        return await new Promise((resolve, reject) => {
+            chrome.tabs.sendMessage(tabId, {type: "getRecommendedCreators", oec_seller_id: oecSellerId}, (response) => {
+                if (chrome.runtime.lastError) {
+                    reject(chrome.runtime.lastError);
+                } else if (response && response.success) {
+                    resolve(response.data);
+                } else {
+                    reject(new Error("获取推荐达人失败"));
+                }
+            });
+        });
+    } catch (error) {
+        console.error("获取推荐达人列表失败:", error);
+        throw error;
+    }
+}
+
+//创建邀约分组
+async function createInvitationGroup(tabId, data, oecSellerId) {
+    try {
+        return await new Promise((resolve, reject) => {
+            chrome.tabs.sendMessage(tabId, {
+                data: data,
+                type: "createInvitationGroup",
+                oec_seller_id: oecSellerId
+            }, (response) => {
+                if (chrome.runtime.lastError) {
+                    reject(chrome.runtime.lastError);
+                } else if (response && response.success) {
+                    resolve(response.data);
+                } else {
+                    reject(new Error("创建分组失败"));
+                }
+            });
+        });
+    } catch (error) {
+        console.error("创建分组失败:", error);
+        throw error;
+    }
+}
+
+// 获取分组id
+async function getInvitationGroupId(tabId, invitationGroupData, oecSellerId) {
+    try {
+        // 第一步：获取推荐达人
+        console.log("开始执行第一步：获取推荐达人");
+        const recommendedCreators = await getRecommendedCreators(tabId, oecSellerId);
+        if (!recommendedCreators || recommendedCreators.code !== 0 || recommendedCreators.creator_profile_list.length === 0) {
+            throw new Error("未获取到推荐达人列表");
+        }
+        console.log("获取推荐达人成功，共获取到", recommendedCreators.creator_profile_list.length, "位达人");
+
+        // 第二步：创建邀约分组
+        let groupCreationResult = null;
+        let retryCount = 0;
+        const maxRetries = 3;
+        const creatorList = recommendedCreators.creator_profile_list;
+
+        // 尝试创建分组，如果失败则更换达人重试
+        while (!groupCreationResult && retryCount < maxRetries && retryCount < creatorList.length) {
+            try {
+                // 从推荐达人中选择一个作为初始达人
+                const initialCreator = creatorList[retryCount];
+                const initialCreatorId = initialCreator.creator_oecuid.value;
+                const groupName = "group_" + new Date().getTime(); // 使用时间戳确保唯一性
+
+                // 更新邀请数据中的初始达人信息
+                const updatedInvitationData = {
+                    invitation_group: {
+                        ...invitationGroupData.invitation_group,
+                        name: groupName,
+                        creator_id_list: [
+                            {
+                                base_info: {
+                                    creator_id: "",
+                                    nick_name: "",
+                                    creator_oec_id: initialCreatorId
+                                }
+                            }
+                        ]
+                    }
+                };
+
+                console.log(`尝试使用达人 ${initialCreator.handle.value} / id: ${initialCreatorId} 创建分组`);
+                groupCreationResult = await createInvitationGroup(tabId, updatedInvitationData, oecSellerId);
+                console.log("分组创建成功:", groupCreationResult);
+
+            } catch (error) {
+                console.warn(`第${retryCount + 1}次创建分组失败:`, error.message);
+                retryCount++;
+            }
+        }
+
+
+    } catch (error) {
+        console.error("获取分组id失败:", error);
+        throw error;
+    }
+}
+
+
+async function targetInvitation(request) {
+    console.log("开始邀约:", request)
+
+    try {
+        // 获取店铺信息
+        const tabs = await new Promise(resolve => {
+            chrome.tabs.query({url: ["*://*.tiktokshopglobalselling.com/*"]}, resolve);
+        });
+
+        if (tabs.length === 0) {
+            console.warn('未找到目标页面，无法获取店铺信息');
+            resetSendState();
+            return {success: false, error: '未找到目标页面，无法获取店铺信息'};
+        }
+        const tab = tabs[0];
+
+        // 获取店铺信息
+        const accountInfo = await new Promise(resolve => {
+            chrome.tabs.sendMessage(tab.id, {type: "getAccountInfo"}, (response) => {
+                if (response && response.success && response.data.code === 0) {
+                    resolve(response.data);
+                } else {
+                    resolve(null);
+                }
+            });
+        });
+
+        if (!accountInfo) {
+            console.error("获取店铺信息失败");
+            resetSendState();
+            return {success: false, error: '获取店铺信息失败'};
+        }
+
+        console.log("获取店铺信息成功:", accountInfo)
+        const oecSellerId = accountInfo.binding_seller_id
+
+        await getInvitationGroupId(tab.id, request.data, oecSellerId)
+
+
+    } catch (error) {
+        console.error("邀约失败:", error);
+        return {success: false, error: error.message};
+    }
+}
+
 // background.js (扩展现有onMessage监听器)
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     console.log('background.js收到消息：', request);
 
     switch (request.type) {
+        case "getAccountInfo":
+            getAccountInfo().then(r => sendResponse(r))
+            return true;
+
         // 自动私信
         case "sendMessage":
             console.log("background.js → switch:SendMessage start")
@@ -447,12 +638,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         case "messageSendResult":
             // 由background执行存储操作（有完整权限）
-            chrome.storage.local.set({ messageSendResult: request.data }, () => {
+            chrome.storage.local.set({messageSendResult: request.data}, () => {
                 if (chrome.runtime.lastError) {
                     console.error("存储messageSendResult失败:", chrome.runtime.lastError);
-                    sendResponse({ success: false });
+                    sendResponse({success: false});
                 } else {
-                    sendResponse({ success: true });
+                    sendResponse({success: true});
                 }
             });
             return true; // 表示需要异步发送响应
@@ -464,6 +655,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             });
             return true;
 
+        case "targetInvitation"://邀约
+            console.log("background.js → switch:targetInvitation start")
+            targetInvitation(request).then(result => {
+                sendResponse(result);
+            });
+            return true;
 
         default:
             console.warn('未知的消息类型：', request.type);
