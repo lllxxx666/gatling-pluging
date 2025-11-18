@@ -11,18 +11,20 @@
     }
   },
   "background": {
-    "service_worker": "background.js"
-  },
+		"service_worker": "background.js",
+		"type": "module"
+	},
   "content_scripts": [
     {
       "matches": [
-        "*://*.tiktokshopglobalselling.com/*",
-        "*://*.tiktok.com/seller/im*",
-        "*://*.tiktokglobalshop.com/seller/im*",
-        "*://*.tokopedia.com/seller/im*",
-        "*://*.tiktokshopglobalselling.com/connection/*",
-        "*://*.tiktokshopglobalselling.com/affiliate/*"
-      ],
+				"http://localhost:5666/*",
+				"*://*.tiktokshopglobalselling.com/*",
+				"*://*.tiktok.com/seller/im*",
+				"*://*.tiktokglobalshop.com/seller/im*",
+				"*://*.tokopedia.com/seller/im*",
+				"*://*.tiktokshopglobalselling.com/connection/*",
+				"*://*.tiktokshopglobalselling.com/affiliate/*"
+			],
       "js": [
         "aiCon.js"
       ]
@@ -39,6 +41,7 @@
     "declarativeNetRequest"
   ],
   "host_permissions": [
+    "http://localhost:5666/*",
     "*://addon.ainop.live/*",
     "*://*.tiktok.com/*",
     "*://*.tiktokglobalshop.com/*",

@@ -6,7 +6,11 @@ const targetIframe = document.getElementById('target-iframe');
 // 监听来自iframe的消息
 window.addEventListener('message', async (event) => {
     // 验证消息来源（安全措施，仅处理指定域名的消息）
-    const allowedOrigins = ['http://addon.ainop.live'];
+    const allowedOrigins = [
+            'http://localhost:5666',
+			'http://addon.ainop.live',
+			'https://addon.ainop.live',
+		];
     if (!allowedOrigins.includes(event.origin)) {
         console.warn('拒绝处理来自未授权域名的消息:', event.origin);
         return;
