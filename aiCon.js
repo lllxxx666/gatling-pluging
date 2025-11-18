@@ -88,13 +88,21 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             return true;
 
         case 'getProductList':
-            handleGetProductList(request.data).then((response) => {
-                console.log('aiCon.js收到来自background的getProductList响应：', response);
-                sendResponse({success: true, data: response});
-            }).catch(err => {
-                console.log('aiCon.js收到来自background的getProductList错误：', err);
-                sendResponse({success: false, error: err.message});
-            });
+            handleGetProductList(request.data, request.oec_seller_id)
+							.then((response) => {
+								console.log(
+									'aiCon.js收到来自background的getProductList响应：',
+									response
+								);
+								sendResponse({ success: true, data: response });
+							})
+							.catch((err) => {
+								console.log(
+									'aiCon.js收到来自background的getProductList错误：',
+									err
+								);
+								sendResponse({ success: false, error: err.message });
+							});
             return true;
     }
 
