@@ -793,7 +793,7 @@ async function targetInvitation(request) {
             return {success: false, error: '获取店铺信息失败'};
         }
 
-        console.log("1.获取店铺信息成功:", accountInfo)
+        console.log("获取店铺信息成功:", accountInfo)
         const oecSellerId = accountInfo.binding_seller_id
 
         let invitationId = null //分组id
@@ -803,8 +803,7 @@ async function targetInvitation(request) {
         while (messageSendState.successCount < messageSendState.needSendNum) {
             //检查分组邀请数量
             if (invitationNum >= 49 || invitationId === null) {
-                // invitationId = await getInvitationGroupId(tab.id, request.invitation_group, oecSellerId)
-                invitationId = "7573990296775034638"
+                invitationId = await getInvitationGroupId(tab.id, request.invitation_group, oecSellerId)
                 console.log(`创建新分组，分组id: ${invitationId}`)
                 invitationNum = 0;
             }
