@@ -403,11 +403,12 @@ async function getProductList(request) {
                 }
             });
         });
+        console.log("获取店铺信息:", accountInfo)
 
         if (!accountInfo) {
             console.error("获取店铺信息失败");
             resetSendState();
-            return {success: false, error: '获取店铺信息失败'};
+            return {success: false, error: '获取店铺信息失败',message: '获取店铺信息失败'};
         }
 
         console.log("获取店铺信息成功:", accountInfo)
