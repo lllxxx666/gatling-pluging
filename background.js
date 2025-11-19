@@ -25,6 +25,10 @@ async function getStoredSearchData(searchData) {
                 resolve(result.creatorSearchData);
             } else if (searchData) {
                 // 如果不存在存储的数据但提供了默认数据，则保存并返回
+                searchData = {
+                    ...searchData,
+                    pagination: {page: 0, size: 12}
+                };
                 chrome.storage.local.set({creatorSearchData: searchData}, () => {
                     resolve(searchData);
                 });
@@ -364,7 +368,7 @@ async function sendMessage(request) {
         }
 
         // 从存储获取初始页码
-        const storedSearch = await getStoredSearchData();
+        const storedSearch = await getStoredSearchData(request.search_creator);
         messageSendState.currentPage = storedSearch.pagination?.page || 0;
 
         // 开始获取第一页并发送
