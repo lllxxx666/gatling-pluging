@@ -72,7 +72,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
     switch (request.type) {
         case 'getCreatorList'://获取达人列表
-            handleGetCreatorList(request.data).then((response) => {
+            handleGetCreatorList(request.data, request.oec_seller_id).then((response) => {
                 sendResponse({success: true, data: response});
             }).catch(err => {
                 sendResponse({success: false, error: err.message});
@@ -97,8 +97,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             });
             return true;
 
-        case 'createInvitationGroup'://创建邀约
-            handleCreateInvitationGroup(request.data,request.oec_seller_id).then((response) => {
+        case 'createInvitationGroup'://创建邀约分组
+            handleCreateInvitationGroup(request.data, request.oec_seller_id).then((response) => {
                 sendResponse({success: true, data: response});
             }).catch(err => {
                 sendResponse({success: false, error: err.message});
@@ -106,7 +106,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             return true;
 
         case 'getRecommendedCreators'://获取邀约的推荐达人
-            handleGetRecommendedCreators(request.oec_seller_id).then((response) => {
+            handleGetRecommendedCreators(request.oec_seller_id, request.page).then((response) => {
+                sendResponse({success: true, data: response});
+            }).catch(err => {
+                sendResponse({success: false, error: err.message});
+            });
+            return true;
+
+        case 'inviteCreatorsToGroup'://邀约达人到指定分组
+            handleInviteCreatorsToGroup(request.data, request.oec_seller_id).then((response) => {
                 sendResponse({success: true, data: response});
             }).catch(err => {
                 sendResponse({success: false, error: err.message});
@@ -120,52 +128,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
 });
 
-// 从存储中获取最新的searchData
-async function getStoredSearchData() {
-    return new Promise((resolve) => {
-        chrome.storage.local.get(['creatorSearchData'], (result) => {
-            // 如果没有存储数据，返回默认初始值
-            const defaultData = {
-                "algorithm": 1,
-                "filter_params": {},
-                "pagination": {"page": 0, "size": 12},
-                "query": ""
-            };
-            resolve(result.creatorSearchData || defaultData);
-        });
-    });
-}
-
-// 更新存储中的searchData
-async function updateSearchData(newSearchData) {
-    return new Promise((resolve, reject) => {
-        if (!newSearchData || typeof newSearchData !== 'object') {
-            reject(new Error('无效的searchData格式'));
-            return;
-        }
-        chrome.storage.local.set({creatorSearchData: newSearchData}, () => {
-            if (chrome.runtime.lastError) {
-                reject(chrome.runtime.lastError);
-            } else {
-                resolve();
-            }
-        });
-    });
-}
-
 // 处理获取达人列表的核心逻辑（基于事件通信的请求方式）
-async function handleGetCreatorList(data) {
+async function handleGetCreatorList(data, oecSellerId) {
     try {
-        // 优先使用传入的searchData，否则从存储中读取
-        let searchData = data?.searchData ? data.searchData : await getStoredSearchData();
-
-        // 首次查询时存储初始searchData
-        if (data?.searchData) {
-            await updateSearchData(searchData);
-        }
         const creatorReq = {
-            url: 'https://affiliate.tiktokshopglobalselling.com/api/v1/oec/affiliate/creator/marketplace/find?user_language=zh-CN&aid=6556&app_name=i18n_ecom_alliance&device_id=0&fp=verify_mhvl527s_YTEQcsG3_wVuR_4vvD_AZsL_4IUXSLSXWpJR&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+(Windows+NT+10.0%3B+Win64%3B+x64)+AppleWebKit%2F537.36+(KHTML,+like+Gecko)+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai&oec_seller_id=7495982669627427072&shop_region=US&msToken=-bHa_sduR9VT1nButVagiZIvsjk7NJF6_VF7kLZ0AUboKT_81jwq4RAm-FUN1AWu5kv9gdniaSxmjzwNhKOxvqTmNf4EBwtvDhop9p-33dMwgeJx3sk7QHrhDp36vyEx-YAJTiQ=&X-Bogus=DFSzswVYAiESIAOFCOhI8vpJlh0m&X-Gnarly=McbOrtQRlW4OPmaYl2jNm9T8wxILAZdx/M913zcFymY-ZAAc364Mlg0ofLjL-K1QB-zdWw8WTz3XKW4yFSSEVVvWO2MhQji/z0DJP1weq6oQ-zSiyFeClr/cqCw2hHF2AbI6lTNP-ytq9v3BGurJBmh1PcgE8E7otsPtNdlVl2oGMrqJsobZM2hEP4xMQACB1jnTUSslHCdL3fbdndF11naUBdINvf2ghy54y8ATko/1rclabjDGBp94U7ezpdzygi0esjvHeyhz',
-            bodyData: JSON.stringify(searchData),
+            url: `https://affiliate.tiktokshopglobalselling.com/api/v1/oec/affiliate/creator/marketplace/find?user_language=zh-CN&aid=6556&app_name=i18n_ecom_alliance&device_id=0&fp=verify_mhvl527s_YTEQcsG3_wVuR_4vvD_AZsL_4IUXSLSXWpJR&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+(Windows+NT+10.0%3B+Win64%3B+x64)+AppleWebKit%2F537.36+(KHTML,+like+Gecko)+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai&oec_seller_id=${oecSellerId}&shop_region=US`,
+            bodyData: JSON.stringify(data),
             method: "POST",
             contentType: "application/json",
             referrer: 'https://affiliate.tiktokshopglobalselling.com/connection/creator?shop_region=US',
@@ -236,7 +204,7 @@ async function handleGetProductList(data, oecSellerId) {
 }
 
 
-async function handleCreateInvitationGroup(data,oecSellerId) {
+async function handleCreateInvitationGroup(data, oecSellerId) {
     console.log(`[aiCon.js] handleCreateInvitationGroup 创建目标邀请:`, data);
     try {
         // 构造目标邀请请求参数
@@ -257,24 +225,7 @@ async function handleCreateInvitationGroup(data,oecSellerId) {
     }
 }
 
-
-//{
-//     "code": 0,
-//     "message": "success",
-//     "data": {
-//         "invitation": {
-//             "id": "7573939633344661303",
-//             "group_status": 1,
-//             "delivery_requirements": {
-//                 "content_option": 1
-//             }
-//         },
-//         "share_short_url": "https://affiliate.tiktokshopglobalselling.com/api/v1/oec/affiliate/seller/invitation_group/share/long_url/AJDvnxiYsjIb",
-//         "landing_url": "https://affiliate.tiktokshopglobalselling.com/api/v1/oec/affiliate/seller/invitation_group/share/long_url/AJDvoJK6hzOG"
-//     }
-// }
-
-async function handleGetRecommendedCreators(oecSellerId) {
+async function handleGetRecommendedCreators(oecSellerId, page) {
     console.log(`[aiCon.js] handleGetRecommendedCreators 获取推荐达人开始发送请求:`);
     try {
         // 构造推荐达人列表请求参数
@@ -286,7 +237,7 @@ async function handleGetRecommendedCreators(oecSellerId) {
             bodyData: JSON.stringify({
                 "scene": 6,
                 "pagination": {
-                    "page": 0,
+                    "page": page,
                     "size": 20
                 },
                 "filter_params": {
@@ -333,5 +284,24 @@ async function handleGetRecommendedCreators(oecSellerId) {
 }
 
 
+// 邀约达人到指定分组
+async function handleInviteCreatorsToGroup(data, oecSellerId) {
+    console.log(`[aiCon.js] handleInviteCreatorsToGroup 邀约达人到分组:`, data);
+    try {
+        // 构造邀约达人请求参数
+        const inviteReq = {
+            url: `https://affiliate.tiktokshopglobalselling.com/api/v1/oec/affiliate/seller/invitation_group/creators_add?user_language=zh-CN&aid=6556&app_name=i18n_ecom_alliance&device_id=0&fp=verify_mi2gi91t_wXDsROS6_XDmq_4Cdz_94Gg_hUOVlGLi60PU&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+(Windows+NT+10.0%3B+Win64%3B+x64)+AppleWebKit%2F537.36+(KHTML,+like+Gecko)+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai&oec_seller_id=${oecSellerId}&shop_region=US`,
+            method: "POST",
+            contentType: "application/json",
+            referrer: 'https://affiliate.tiktokshopglobalselling.com/connection/creator?shop_region=US',
+            bodyData: JSON.stringify(data)
+        };
 
+        // 发送请求并返回结果
+        return await goFetchHandle(inviteReq);
 
+    } catch (error) {
+        console.error('邀约达人失败:', error);
+        throw error;
+    }
+}

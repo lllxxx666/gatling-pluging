@@ -136,6 +136,12 @@ window.addEventListener('message', function (event) {
     }
 });
 
+function getAccountInfo(){
+    window.parent.postMessage({
+        type: 'getAccountInfo', data: null, timestamp: Date.now(), origin: window.location.href
+    }, '*');
+}
+
 function getCookies() {
     window.parent.postMessage({
         type: 'getCookies', data: null, timestamp: Date.now(), origin: window.location.href
@@ -148,9 +154,61 @@ function getLocalStorage() {
     }, '*');
 }
 
-function sendMessage() {
+function targetInvitation(){
+    const invitation = {
+        "invitation_group": {
+            "name": "邀约名称",
+            "message": "Would you like to be a partner of AhmyLion Eye Lamp?\nStandard 100Hz lights cause eye strain and increase myopia risk. Our breakthrough DC technology delivers a gentle 30Hz light - the most comfortable frequency for human eyes.\nPerfect for book lovers, students, and anyone who values eye health. Enjoy fatigue-free reading day or night.\nLet's work together! We offer commission partnerships to spread healthier reading habits. Join us in creating a more comfortable reading environment for all",
+            "contacts_info": [
+                {
+                    "title": "",
+                    "field": 7,
+                    "value": "ahmylionlamp@gmail.com"
+                },
+                {
+                    "title": "",
+                    "field": 46,
+                    "value": "13333333333",
+                    "country_code": "CN#86"
+                }
+            ],
+            "free_sample_rule": {
+                "has_free_sample": false,
+                "is_free_sample_auto_review": false
+            },
+            "end_time": "1764403199000",
+            "product_list": [
+                {
+                    "product_id": "1731565180401651968",
+                    "target_commission": 100
+                },
+                {
+                    "product_id": "1731329968773828864",
+                    "target_commission": 100
+                }
+            ],
+            "creator_id_list": [
+                {
+                    "base_info": {
+                        "creator_id": "",
+                        "nick_name": "",
+                        "creator_oec_id": "7496144024091134749"
+                    }
+                }
+            ],
+            "delivery_requirements": {
+                "content_option": 1
+            }
+        },
+        "search_creator":{"algorithm": 1, "filter_params": {}, "pagination": {"page": 0, "size": 12}, "query": ""},//达人搜索条件
+        "send_message":{
+            "need_send_num":100,//需要发送的达人数量
+            "filter_day":7,//过滤重复达人(天)
+        },
+        "account_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJJRCI6MzcsIlBsYXRmb3JtIjowLCJpc3MiOiJnby1hY2NvdW50LXNob3AtcmVwbHktY2xpZW50IiwibmJmIjoxNzYzNTE4NzcyfQ.3WhnUI2Jtu3NLFgakY2Mxtqgh8CSUEMRp3y-Apxm3QQ"
+    }
     window.parent.postMessage({
-        type: 'sendMessage', data: {message: '你好'}, timestamp: Date.now(), origin: window.location.href
+        type: 'targetInvitation', data: invitation, timestamp: Date.now(), origin: window.location.href
     }, '*');
 }
 
@@ -172,7 +230,7 @@ function openMessageWindow() {
 
 let page = 0;
 
-function getCreatorList() {
+function sendMessage() {
 
     const searchData = {
         "search_creator":{"algorithm": 1, "filter_params": {}, "pagination": {"page": 0, "size": 12}, "query": ""},//达人搜索条件
