@@ -879,13 +879,10 @@ async function targetInvitation(request) {
                 console.error(`邀请达人 ${creator.handle.value} 失败:`, error)
                 // 继续处理下一个达人
             }
-
         }
 
-
-        inviteCreatorsToGroup(tab.id, creatorId, invitationId, oecSellerId)
-        console.log("5.邀约成功")
-
+        resetSendState();
+        return {success: true, message: '已完成所有发送任务'}
 
     } catch (error) {
         console.error("邀约失败:", error);
