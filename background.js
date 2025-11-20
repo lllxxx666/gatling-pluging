@@ -155,9 +155,6 @@ async function processCreatorList(creatorList, accountInfo, sendMessageParams) {
             continue;
         }
 
-        sendToPopup('sendMessage', '开始处理达人列表', {
-            nick_name: creator.handle.value
-        });
 
         // 构造URL并打开新窗口
         const tabUrl = `https://affiliate.tiktokshopglobalselling.com/seller/im?shop_id=` +
@@ -199,16 +196,8 @@ async function processCreatorList(creatorList, accountInfo, sendMessageParams) {
                                 messageSendState.successCount++;
                                 console.log(`发送成功，当前计数: ${messageSendState.successCount}/${messageSendState.needSendNum}`);
                             }
-                            sendToPopup('sendMessage', '开始处理达人列表', {
-                                nick_name: creator.handle.value,
-                                status: result.success,
-                            });
                         } else {
                             console.log(`达人${creator.creator_oecuid.value}超时未获取到发送结果`);
-                            sendToPopup('sendMessage', '开始处理达人列表', {
-                                nick_name: creator.handle.value,
-                                status: false,
-                            });
                         }
                         //清理 messageSendResult
                         chrome.storage.local.remove('messageSendResult');
@@ -217,10 +206,7 @@ async function processCreatorList(creatorList, accountInfo, sendMessageParams) {
                         resolve();
                     } catch (error) {
                         console.error(`处理达人${creator.creator_oecuid.value}时出错:`, error);
-                        sendToPopup('sendMessage', '开始处理达人列表', {
-                            nick_name: creator.handle.value,
-                            status: false,
-                        });
+
                         chrome.tabs.remove(newTab.id);
                         resolve(); // 即使出错也继续处理下一个
                     }
@@ -288,11 +274,6 @@ async function fetchNextPageAndSend(accountInfo, sendMessageParams) {
 
         // 保存当前页码的搜索条件
         await updateSearchData(nextPageSearch);
-
-        sendToPopup('sendMessage', '开始处理达人列表', {
-            total: creatorListResponse.data.creator_profile_list.length,
-            needSendNum: messageSendState.needSendNum
-        });
 
         // 处理当前页达人列表
         const needContinue = await processCreatorList(
@@ -751,13 +732,13 @@ async function targetInvitation(request) {
     // 防止重复处理
     if (messageSendState.isProcessing) {
         console.warn("已有发送任务正在进行中，忽略新请求");
-        return {success: false, error: '已有发送任务正在进行中，请等待任务结束'};
+        return {success: false,msg_type:'result', error: '已有发送任务正在进行中，请等待任务结束',message:'已有发送任务正在进行中，请等待任务结束'};
     }
 
     // 数据验证
     if (!request || !request.send_message) {
         console.error("请求数据不完整，缺少send_message");
-        return {success: false, error: '请求数据不完整，缺少send_message'};
+        return {success: false,msg_type:'result', error: '请求数据不完整，缺少send_message',message:'请求数据不完整，请填写必填项'};
     }
 
     // 初始化发送状态
@@ -769,7 +750,7 @@ async function targetInvitation(request) {
     if (messageSendState.needSendNum <= 0) {
         console.error("need_send_num必须大于0");
         resetSendState();
-        return {success: false, error: '发送数量不能为0'};
+        return {success: false,msg_type:'result', error: '发送数量不能为0',message:'请输入发需送达人数量'};
     }
 
     try {
@@ -814,23 +795,26 @@ async function targetInvitation(request) {
             if (messageSendState.stopRequested) {
                 console.log("收到停止请求，终止邀约任务");
                 resetSendState();
-                return {success: true, message: `任务已手动停止，已完成 ${messageSendState.successCount} 个邀约`};
+                return {success: true,msg_type:'info', data :{time: getFormattedDate(),text: `任务已手动停止，已完成 ${messageSendState.successCount} 个邀约`}};
             }
 
             //检查分组邀请数量
             if (invitationNum >= 49 || invitationId === null) {
                 invitationId = await getInvitationGroupId(tab.id, request.invitation_group, oecSellerId)
                 console.log(`创建新分组，分组id: ${invitationId}`)
+                sendToPopup("targetInvitation",`创建邀约分组成功，分组id: ${invitationId}`)
                 invitationNum = 0;
             }
 
             if (creatorList.length === 0) {
+                sendToPopup("targetInvitation",`开始获取达人，请稍等`)
                 const storedSearch = await getStoredSearchData(request.search_creator);
                 messageSendState.currentPage = storedSearch.pagination?.page || 0;
                 creatorList = await getCreatorList(tab.id, oecSellerId)
                 //通过api过滤重复达人
                 creatorList = await filterCreators(creatorList, oecSellerId, request.send_message.filter_day, 1, request.account_token)
                 console.log(`获取到${creatorList.length}个达人`)
+                sendToPopup("targetInvitation",`获取${creatorList.length}个达人`)
             }
 
             // 从达人列表中取出一个达人进行邀请
@@ -866,7 +850,9 @@ async function targetInvitation(request) {
                             body: JSON.stringify(data)
                         });
 
-
+                        sendToPopup("targetInvitation",`成功邀请达人: ${creator.handle.value} 到分组: ${invitationId}`)
+                        sendToPopup("targetInvitation",`总邀请成功数量: ${messageSendState.successCount}/${messageSendState.needSendNum}`)
+                        sendToPopup("targetInvitation",`当前分组已邀请数量: ${invitationNum}/49`)
                         console.log(`成功邀请达人: ${creator.handle.value} 到分组: ${invitationId}`)
                         console.log(`总邀请成功数量: ${messageSendState.successCount}/${messageSendState.needSendNum}`)
                         console.log(`当前分组已邀请数量: ${invitationNum}/49`)
@@ -874,11 +860,13 @@ async function targetInvitation(request) {
                     // 已经邀约过的情况 (invited_cnt > 0)
                     else if (inviteResult.data && inviteResult.data.invited_cnt && inviteResult.data.invited_cnt > 0) {
                         console.log(`达人 ${creator.handle.value} 已经被邀约过，跳过`)
+                        sendToPopup("targetInvitation",`达人 ${creator.handle.value} 已经被邀约过，跳过`)
                     }
                 }
                 // 分组满了的情况
                 else if (inviteResult && inviteResult.code === 98001004) {
                     console.log(`当前分组已满，需要创建新分组`)
+                    sendToPopup("targetInvitation",`当前分组已满，等待创建新分组`)
                     // 设置invitationId为null，下次循环会创建新分组
                     invitationId = null;
                     // 将当前达人重新放回队列开头，以便在新分组中邀请
@@ -887,21 +875,23 @@ async function targetInvitation(request) {
                 // 其他错误情况
                 else {
                     console.error(`邀请达人 ${creator.handle.value} 出现未知错误:`, inviteResult)
+                    sendToPopup("targetInvitation",`邀请达人 ${creator.handle.value} 出现未知错误:${inviteResult}`)
                     // 继续处理下一个达人
                 }
 
             } catch (error) {
                 console.error(`邀请达人 ${creator.handle.value} 失败:`, error)
+                sendToPopup("targetInvitation",`邀请达人 ${creator.handle.value} 失败:${error}`)
                 // 继续处理下一个达人
             }
         }
 
         resetSendState();
-        return {success: true, message: '已完成所有发送任务'}
+        return {success: true,msg_type:'info', data :{time: getFormattedDate(),text: `已完成所有邀约`}};
 
     } catch (error) {
         console.error("邀约失败:", error);
-        return {success: false, error: error.message};
+        return {success: false,msg_type:'result', error: error.message,message: `邀约失败:${error}`};
     }
 }
 
@@ -959,12 +949,19 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 });
 
-function sendToPopup(type, status, details = {}) {
+function sendToPopup(msg_type,text = {}) {
     // 获取所有popup页面
     chrome.runtime.sendMessage({
-        type: type,
-        status: status,
-        details: details,
+        type: 'sendMessage',
+        msg_type:msg_type,
+        data:{
+            "success": true,
+            "msg_type": "info",
+            "data": {
+                "time": getFormattedDate(),
+                "text": text
+            }
+        },
         timestamp: Date.now()
     }, (response) => {
         if (chrome.runtime.lastError) {
@@ -972,6 +969,18 @@ function sendToPopup(type, status, details = {}) {
             console.log('popup可能未打开，状态消息发送失败');
         }
     });
+}
+
+function getFormattedDate() {
+    return new Date().toLocaleString('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+    }).replace(/\//g, '-');
 }
 
 // 监听扩展图标点击事件，在新窗口中打开popup.html
