@@ -53,6 +53,25 @@ window.addEventListener('message', async (event) => {
     }
 });
 
+// 在 dev.js 中添加
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    console.log('dev.js 收到消息:', request);
+
+    // 处理特定类型的消息
+    if (request.type === 'sendMessage') {
+        const data = request.data
+        targetIframe.contentWindow.postMessage({
+            type: `${request.msg_type}Response`, // 回传类型加Response后缀，如getTiktokTabs -> getTiktokTabsResponse
+            response: data,
+            timestamp: Date.now()
+        }, '*');
+    }
+
+    // 必要时发送响应
+    sendResponse({success: true});
+    return true; // 表示异步发送响应
+});
+
 // // 初始化日志显示
 // const messageBox = document.getElementById('message-box');
 // const messagesContainer = document.getElementById('messages');
