@@ -3,7 +3,8 @@ let messageSendState = {
     successCount: 0,       // 成功发送计数
     currentPage: 0,        // 当前查询页码
     needSendNum: 0,        // 需要发送的总人数
-    isProcessing: false    // 是否正在处理中，防止并发问题
+    isProcessing: false,    // 是否正在处理中，防止并发问题
+    stopRequested: false   // 添加停止请求标志
 };
 
 // 重置发送状态
@@ -12,7 +13,8 @@ function resetSendState() {
         successCount: 0,
         currentPage: 0,
         needSendNum: 0,
-        isProcessing: false
+        isProcessing: false,
+        stopRequested: false
     };
 }
 
@@ -762,6 +764,7 @@ async function targetInvitation(request) {
     resetSendState();
     messageSendState.needSendNum = request.send_message.need_send_num || 0;
     messageSendState.isProcessing = true;
+    messageSendState.stopRequested = false; // 初始化停止标志
 
     if (messageSendState.needSendNum <= 0) {
         console.error("need_send_num必须大于0");
@@ -807,6 +810,13 @@ async function targetInvitation(request) {
         let creatorList = [] //达人列表
 
         while (messageSendState.successCount < messageSendState.needSendNum) {
+            // 检查是否请求停止
+            if (messageSendState.stopRequested) {
+                console.log("收到停止请求，终止邀约任务");
+                resetSendState();
+                return {success: true, message: `任务已手动停止，已完成 ${messageSendState.successCount} 个邀约`};
+            }
+
             //检查分组邀请数量
             if (invitationNum >= 49 || invitationId === null) {
                 invitationId = await getInvitationGroupId(tab.id, request.invitation_group, oecSellerId)
@@ -895,6 +905,11 @@ async function targetInvitation(request) {
     }
 }
 
+// 添加停止邀约函数
+function stopTargetInvitation() {
+    messageSendState.stopRequested = true;
+}
+
 // background.js (扩展现有onMessage监听器)
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     console.log('background.js收到消息：', request);
@@ -931,6 +946,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 sendResponse(result);
             });
             return true;
+
+        case "stopTargetInvitation": // 添加停止邀约处理
+            stopTargetInvitation();
+            sendResponse({success: true, message: '已请求停止邀约任务'});
 
         default:
             console.warn('未知的消息类型：', request.type);
