@@ -743,11 +743,12 @@ async function targetInvitation(request) {
 
     // 初始化发送状态
     resetSendState();
+    const isBenchmarkShop = request.send_message.is_benchmark_shop || false;
     messageSendState.needSendNum = request.send_message.need_send_num || 0;
     messageSendState.isProcessing = true;
     messageSendState.stopRequested = false; // 初始化停止标志
 
-    if (messageSendState.needSendNum <= 0) {
+    if (!isBenchmarkShop && messageSendState.needSendNum <= 0) {
         console.error("need_send_num必须大于0");
         resetSendState();
         return {success: false,msg_type:'result', error: '发送数量不能为0',message:'请输入发需送达人数量'};
@@ -790,7 +791,7 @@ async function targetInvitation(request) {
         let invitationNum = 0//分组已邀请数量
         let creatorList = [] //达人列表
 
-        while (messageSendState.successCount < messageSendState.needSendNum) {
+        while (isBenchmarkShop || messageSendState.successCount < messageSendState.needSendNum) {
             // 检查是否请求停止
             if (messageSendState.stopRequested) {
                 console.log("收到停止请求，终止邀约任务");
@@ -851,10 +852,10 @@ async function targetInvitation(request) {
                         });
 
                         sendToPopup("targetInvitation",`成功邀请达人: ${creator.handle.value} 到分组: ${invitationId}`)
-                        sendToPopup("targetInvitation",`总邀请成功数量: ${messageSendState.successCount}/${messageSendState.needSendNum}`)
+                        sendToPopup("targetInvitation",`总邀请成功数量: ${messageSendState.successCount}/${isBenchmarkShop ? '∞' : messageSendState.needSendNum}`)
                         sendToPopup("targetInvitation",`当前分组已邀请数量: ${invitationNum}/49`)
                         console.log(`成功邀请达人: ${creator.handle.value} 到分组: ${invitationId}`)
-                        console.log(`总邀请成功数量: ${messageSendState.successCount}/${messageSendState.needSendNum}`)
+                        console.log(`总邀请成功数量: ${messageSendState.successCount}/${isBenchmarkShop ? '∞' : messageSendState.needSendNum}`)
                         console.log(`当前分组已邀请数量: ${invitationNum}/49`)
                     }
                     // 已经邀约过的情况 (invited_cnt > 0)
