@@ -344,9 +344,9 @@ async function sendMessage(request) {
         });
 
         if (tabs.length === 0) {
-            console.warn('未找到目标页面，无法获取店铺信息');
+            console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
-            return {success: false, error: '未找到目标页面，无法获取店铺信息'};
+            return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
         }
         const tab = tabs[0];
 
@@ -391,9 +391,9 @@ async function getProductList(request) {
         });
 
         if (tabs.length === 0) {
-            console.warn('未找到目标页面，无法获取店铺信息');
+            console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
-            return {success: false, error: '未找到目标页面，无法获取店铺信息'};
+            return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
         }
         const tab = tabs[0];
 
@@ -412,7 +412,7 @@ async function getProductList(request) {
         if (!accountInfo) {
             console.error("获取店铺信息失败");
             resetSendState();
-            return {success: false, error: '获取店铺信息失败',message: '获取店铺信息失败'};
+            return {success: false, error: '获取店铺信息失败', message: '获取店铺信息失败'};
         }
 
         console.log("获取店铺信息成功:", accountInfo)
@@ -451,9 +451,9 @@ async function getAccountInfo() {
         });
 
         if (tabs.length === 0) {
-            console.warn('未找到目标页面，无法获取店铺信息');
+            console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
-            return {success: false, error: '未找到目标页面，无法获取店铺信息'};
+            return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
         }
         const tab = tabs[0];
 
@@ -688,6 +688,7 @@ async function getInvitationGroupId(tabId, invitationGroupData, oecSellerId) {
                         console.log("分组创建成功:", groupCreationResult);
                         return result.data.invitation.id;
                     } else {
+                        resetSendState();
                         throw new Error("创建分组返回数据中缺少id字段");
                     }
 
@@ -703,7 +704,7 @@ async function getInvitationGroupId(tabId, invitationGroupData, oecSellerId) {
                 currentPage++;
             }
         }
-
+        resetSendState();
         // 如果所有页都尝试完还没成功，抛出错误
         throw new Error(`创建分组失败`);
 
@@ -775,9 +776,9 @@ async function targetInvitation(request) {
         });
 
         if (tabs.length === 0) {
-            console.warn('未找到目标页面，无法获取店铺信息');
+            console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
-            return {success: false, error: '未找到目标页面，无法获取店铺信息'};
+            return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
         }
         const tab = tabs[0];
 
@@ -820,7 +821,6 @@ async function targetInvitation(request) {
                 //通过api过滤重复达人
                 creatorList = await filterCreators(creatorList, oecSellerId, request.send_message.filter_day, 1, request.account_token)
                 console.log(`获取到${creatorList.length}个达人`)
-                break;
             }
 
             // 从达人列表中取出一个达人进行邀请
