@@ -844,13 +844,12 @@ async function targetInvitation(request) {
                         invitationNum++;
                         //发送api保存数据
                         const data = {
-                            "creator_id": creatorId,
+                            "invitation_id": invitationId,
                             "shop_id": oecSellerId,
-                            "type": 1,
-                            "last_time": Math.floor(Date.now() / 1000),
-                            "nick_name": creator.handle.value
+                            "creators": [oecSellerId],
+                            "products":request.invitation_group.product_list.map(product => product.product_id)
                         }
-                        await fetch('https://jtldev.ainop.live/client/user/creator_comm_log/add', {
+                        await fetch('https://jtldev.ainop.live/client/user/creator_collab_log', {
                             method: 'POST',
                             headers: {
                                 'Content-Type': 'application/json',
