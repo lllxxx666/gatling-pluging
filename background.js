@@ -846,7 +846,7 @@ async function targetInvitation(request) {
                             method: 'POST',
                             headers: {
                                 'Content-Type': 'application/json',
-                                'Authorization': `Bearer ${accountToken}` // 使用传入的账户令牌进行认证
+                                'Authorization': `Bearer ${request.account_token}` // 使用传入的账户令牌进行认证
                             },
                             body: JSON.stringify(data)
                         });
