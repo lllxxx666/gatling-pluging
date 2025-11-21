@@ -564,9 +564,9 @@ async function filterCreators(creatorList, shopId, interval, type, accountToken)
             const decryptedData = await decryptAES(text, key);
 
             if (decryptedData !== text && decryptedData.code === 200 &&
-                decryptedData.data && Array.isArray(decryptedData.data)) {
+                decryptedData.data && Array.isArray(decryptedData.data.filtered)) {
                 const filteredCreators = creatorList.filter(creator =>
-                    decryptedData.data.includes(creator.creator_oecuid.value)
+                    decryptedData.data.filtered.includes(creator.creator_oecuid.value)
                 );
                 return filteredCreators;
             } else {
