@@ -464,68 +464,55 @@ async function getAccountInfo() {
     }
 }
 
-//获取推荐达人列表
-async function getRecommendedCreatorsWithPagination(tabId, oecSellerId, page) {
-    try {
-        return await new Promise((resolve, reject) => {
-            chrome.tabs.sendMessage(tabId, {
-                type: "getRecommendedCreators",
-                oec_seller_id: oecSellerId,
-                page: page // 添加分页参数
-            }, (response) => {
-                if (chrome.runtime.lastError) {
-                    reject(chrome.runtime.lastError);
-                } else if (response && response.success) {
-                    resolve(response.data);
-                } else {
-                    reject(new Error("获取推荐达人失败"));
-                }
-            });
-        });
-    } catch (error) {
-        console.error("获取推荐达人列表失败:", error);
-        throw error;
-    }
-}
-
 //查找达人
-async function getCreatorList(tabId, oecSellerId) {
-    try {
-        // 获取存储的搜索条件并更新页码
-        const storedSearch = await getStoredSearchData();
-        const creatorListResponse = await new Promise(resolve => {
-            chrome.tabs.sendMessage(tabId, {
-                data: storedSearch,
-                type: "getCreatorList",
-                oec_seller_id: oecSellerId
-            }, resolve);
-        });
+async function getCreatorList(tabId, oecSellerId, needCount) {
+    let allCreators = [];
+    // 计算需要请求的页数
+    const totalPages = Math.ceil(needCount / 12);
 
-        console.log("获取推荐达人列表成功:", creatorListResponse)
+    while (allCreators.length < needCount && messageSendState.currentPage < totalPages + messageSendState.currentPage) {
+        try {
+            // 获取存储的搜索条件并更新页码
+            const storedSearch = await getStoredSearchData();
+            const creatorListResponse = await new Promise(resolve => {
+                chrome.tabs.sendMessage(tabId, {
+                    data: storedSearch,
+                    type: "getCreatorList",
+                    oec_seller_id: oecSellerId
+                }, resolve);
+            });
 
-        if (!creatorListResponse || !creatorListResponse.success ||
-            creatorListResponse.data.code !== 0 ||
-            !creatorListResponse.data.creator_profile_list ||
-            creatorListResponse.data.creator_profile_list.length === 0) {
-            console.log(`第${messageSendState.currentPage}页无达人数据，停止发送`);
-            resetSendState();
-            return {success: false, error: '无达人数据'};
-        }
-        messageSendState.currentPage++
-        const nextPageSearch = {
-            ...storedSearch,
-            pagination: {
-                ...storedSearch.pagination,
-                page: messageSendState.currentPage
+            if (creatorListResponse && creatorListResponse.success &&
+                creatorListResponse.data.code === 0 &&
+                creatorListResponse.data.creator_profile_list &&
+                creatorListResponse.data.creator_profile_list.length > 0) {
+                // 添加到总列表中
+                allCreators = allCreators.concat(creatorListResponse.data.creator_profile_list);
+
+                messageSendState.currentPage++
+                const nextPageSearch = {
+                    ...storedSearch,
+                    pagination: {
+                        ...storedSearch.pagination,
+                        page: messageSendState.currentPage
+                    }
+                };
+                await updateSearchData(nextPageSearch)
+                sendToPopup("targetInvitation", `获取第${messageSendState.currentPage}页达人成功`, true)
+
+            } else {
+                // 如果某一页没有数据，跳出循环
+                break;
             }
-        };
-        await updateSearchData(nextPageSearch)
-        return creatorListResponse.data.creator_profile_list
 
-    } catch (error) {
-        console.error("查找达人并过滤失败:", error);
-        throw error;
+        } catch (error) {
+            console.error("查找达人并过滤失败:", error);
+            throw error;
+        }
     }
+
+    // 截取需要的数量
+    return allCreators.slice(0, needCount);
 }
 
 //过滤达人
@@ -608,93 +595,120 @@ async function createInvitationGroup(tabId, data, oecSellerId) {
     }
 }
 
-// 获取分组id
-async function getInvitationGroupId(tabId, invitationGroupData, oecSellerId) {
-    try {
-        let currentPage = 0;
-        let maxPages = 1; // 最大尝试页数，防止无限循环
-        let groupCreationResult = null;
+async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSellerId, creatorList) {
+    for (let i = 0; i < creatorList.length; i++) {
+        const creator = creatorList[i];
+        const creatorId = creator.creator_oecuid.value;
 
-        // 循环获取多页推荐达人直到成功或达到最大页数
-        while (currentPage < maxPages && !groupCreationResult) {
-            // 获取推荐达人（带分页参数）
-            console.log(`开始执行第1步：获取推荐达人，页码: ${currentPage + 1}`);
-            const recommendedCreators = await getRecommendedCreatorsWithPagination(tabId, oecSellerId, currentPage);
-
-            if (!recommendedCreators || recommendedCreators.code !== 0 ||
-                !recommendedCreators.creator_profile_list ||
-                recommendedCreators.creator_profile_list.length === 0) {
-                console.log(`第${currentPage + 1}页无推荐达人或获取失败`);
-                currentPage++;
-                continue;
-            }
-
-            console.log(`获取推荐达人成功，第${currentPage + 1}页共获取到`,
-                recommendedCreators.creator_profile_list.length, "位达人");
-
-            // 尝试创建邀约分组
-            let retryCount = 0;
-            const creatorList = recommendedCreators.creator_profile_list;
-
-            // 尝试创建分组，如果失败则更换达人重试
-            while (retryCount < creatorList.length && !groupCreationResult) {
-                try {
-                    // 从推荐达人中选择一个作为初始达人
-                    const initialCreator = creatorList[retryCount];
-                    const initialCreatorId = initialCreator.creator_oecuid.value;
-                    const groupName = "group_" + new Date().getTime(); // 使用时间戳确保唯一性
-
-                    // 更新邀请数据中的初始达人信息
-                    const updatedInvitationData = {
-                        invitation_group: {
-                            ...invitationGroupData,
-                            name: groupName,
-                            creator_id_list: [
-                                {
-                                    base_info: {
-                                        creator_id: "",
-                                        nick_name: "",
-                                        creator_oec_id: initialCreatorId
-                                    }
-                                }
-                            ]
+        try {
+            // 更新邀请数据中的初始达人信息
+            const updatedInvitationData = {
+                invitation_group: {
+                    ...invitationGroupData,
+                    creator_id_list: [
+                        {
+                            base_info: {
+                                creator_id: "",
+                                nick_name: "",
+                                creator_oec_id: creatorId
+                            }
                         }
-                    };
-
-                    console.log(`尝试使用达人 ${initialCreator.handle.value} / id: ${initialCreatorId} 创建分组`);
-                    const result = await createInvitationGroup(tabId, updatedInvitationData, oecSellerId);
-                    console.log("创建结果:", result);
-
-                    // 判断创建结果是否成功（检查返回数据中是否有id）
-                    if (result && result.data.invitation && result.data.invitation.id) {
-                        groupCreationResult = result;
-                        console.log("分组创建成功:", groupCreationResult);
-                        messageSendState.successCount++;
-                        return result.data.invitation.id;
-                    } else {
-                        resetSendState();
-                        throw new Error("创建分组返回数据中缺少id字段");
-                    }
-
-                } catch (error) {
-                    console.warn(`第${currentPage + 1}页第${retryCount + 1}个达人创建分组失败:`, error.message);
-                    retryCount++;
+                    ]
                 }
-            }
+            };
 
-            // 如果当前页所有达人都失败了，继续下一页
-            if (!groupCreationResult) {
-                console.log(`第${currentPage + 1}页所有达人都创建分组失败，尝试下一页`);
-                currentPage++;
-            }
+            console.log(`尝试使用达人 ${creator.handle.value} / id: ${creatorId} 创建分组`);
+            const invitationId = await createInvitationGroup(tabId, updatedInvitationData, oecSellerId);
+            console.log("分组创建成功:", invitationId);
+            return { success: true, invitationId };
+
+        } catch (error) {
+            console.warn(`使用达人 ${creator.handle.value} 创建分组失败:`, error.message);
+            // 继续尝试下一个达人
         }
-        resetSendState();
-        // 如果所有页都尝试完还没成功，抛出错误
-        throw new Error(`创建分组失败`);
+    }
 
+    return { success: false, error: new Error("所有达人都尝试创建分组失败") };
+}
+
+async function saveGroupInfoToServer(invitationId, oecSellerId, request) {
+    const data = {
+        "invitation_id": invitationId,
+        "shop_id": oecSellerId,
+        "creators": [oecSellerId],
+        "products": request.invitation_group.product_list.map(product => product.product_id)
+    };
+
+    try {
+        await fetch('https://jtldev.ainop.live/client/user/creator_collab_log', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${request.account_token}` // 使用传入的账户令牌进行认证
+            },
+            body: JSON.stringify(data)
+        });
     } catch (error) {
-        console.error("获取分组失败:", error);
-        throw error;
+        console.error("保存分组信息到服务器失败:", error);
+    }
+}
+
+async function handleInviteResult(inviteResult, creator, invitationId, oecSellerId, invitationNum, request, tabId) {
+    if (inviteResult && inviteResult.code === 0) {
+        let data = {};
+
+        // 成功邀请的情况
+        if (inviteResult.data && inviteResult.data.success_cnt && inviteResult.data.success_cnt > 0) {
+            // 更新计数
+            messageSendState.successCount++;
+            data = {
+                "invitation_id": invitationId,
+                "shop_id": oecSellerId,
+                "creators": [oecSellerId],
+                "products": request.invitation_group.product_list.map(product => product.product_id)
+            };
+        }
+        // 已经邀约过的情况 (conflict_cnt > 0)
+        else if (inviteResult.data && inviteResult.data.conflict_cnt && inviteResult.data.conflict_cnt > 0) {
+            // 添加边界检查
+            if (inviteResult.data.conflict_list && inviteResult.data.conflict_list.length > 0) {
+                const conflictItem = inviteResult.data.conflict_list[0];
+                data = {
+                    "invitation_id": conflictItem.id,
+                    "shop_id": oecSellerId,
+                    "creators": conflictItem.creator_id_list ?
+                        conflictItem.creator_id_list.map(creator => creator.base_info?.creator_oec_id).filter(id => id) : [],
+                    "products": conflictItem.product_list ?
+                        conflictItem.product_list.map(product => product.product_id).filter(id => id) : []
+                };
+            } else {
+                // 如果没有冲突列表项，使用默认值
+                data = {
+                    "invitation_id": invitationId,
+                    "shop_id": oecSellerId,
+                    "creators": [oecSellerId],
+                    "products": request.invitation_group.product_list.map(product => product.product_id)
+                };
+            }
+            console.log(`达人 ${creator.handle.value} 已经被邀约过，跳过`);
+            sendToPopup("targetInvitation", `达人 ${creator.handle.value} 已经被邀约过，跳过`, true);
+        }
+
+        if (Object.keys(data).length > 0) {
+            await fetch('https://jtldev.ainop.live/client/user/creator_collab_log', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${request.account_token}` // 使用传入的账户令牌进行认证
+                },
+                body: JSON.stringify(data)
+            });
+        }
+    }
+    // 其他错误情况
+    else if (inviteResult && inviteResult.code !== 98001004) {
+        console.error(`邀请达人 ${creator.handle.value} 出现未知错误:`, inviteResult);
+        sendToPopup("targetInvitation", `邀请达人 ${creator.handle.value} 出现未知错误:${inviteResult}`, true);
     }
 }
 
@@ -726,20 +740,29 @@ async function inviteCreatorsToGroup(tabId, creatorId, groupId, oecSellerId) {
     }
 }
 
-
 async function targetInvitation(request) {
     console.log("开始邀约:", request)
 
     // 防止重复处理
     if (messageSendState.isProcessing) {
         console.warn("已有发送任务正在进行中，忽略新请求");
-        return {success: false,msg_type:'result', error: '已有发送任务正在进行中，请等待任务结束',message:'已有发送任务正在进行中，请等待任务结束'};
+        return {
+            success: false,
+            msg_type: 'result',
+            error: '已有发送任务正在进行中，请等待任务结束',
+            message: '已有发送任务正在进行中，请等待任务结束'
+        };
     }
 
     // 数据验证
     if (!request || !request.send_message) {
         console.error("请求数据不完整，缺少send_message");
-        return {success: false,msg_type:'result', error: '请求数据不完整，缺少send_message',message:'请求数据不完整，请填写必填项'};
+        return {
+            success: false,
+            msg_type: 'result',
+            error: '请求数据不完整，缺少send_message',
+            message: '请求数据不完整，请填写必填项'
+        };
     }
 
     // 初始化发送状态
@@ -752,7 +775,7 @@ async function targetInvitation(request) {
     if (!isBenchmarkShop && messageSendState.needSendNum <= 0) {
         console.error("need_send_num必须大于0");
         resetSendState();
-        return {success: false,msg_type:'result', error: '发送数量不能为0',message:'请输入发需送达人数量'};
+        return {success: false, msg_type: 'result', error: '发送数量不能为0', message: '请输入发需送达人数量'};
     }
 
     try {
@@ -807,99 +830,98 @@ async function targetInvitation(request) {
                 };
             }
 
-            //检查分组邀请数量
-            if (invitationNum >= 50 || invitationId === null) {
-                invitationId = await getInvitationGroupId(tab.id, request.invitation_group, oecSellerId)
-                console.log(`创建新分组，分组id: ${invitationId}`)
-                sendToPopup("targetInvitation", `创建邀约分组成功，分组id: ${invitationId}`)
-                invitationNum = 1;
-            }
-
             if (creatorList.length === 0) {
-                sendToPopup("targetInvitation",`开始获取达人，请稍等`)
+                sendToPopup("targetInvitation", `开始获取达人，请稍等`, true)
                 const storedSearch = await getStoredSearchData(request.search_creator);
                 messageSendState.currentPage = storedSearch.pagination?.page || 0;
-                creatorList = await getCreatorList(tab.id, oecSellerId)
+
+                // 计算需要获取的达人数量：固定9页(108个)或need_send_num，取较小值
+                const needCount = Math.min(108, messageSendState.needSendNum);
+                creatorList = await getCreatorList(tab.id, oecSellerId, needCount)
+
                 //通过api过滤重复达人
                 creatorList = await filterCreators(creatorList, oecSellerId, request.send_message.filter_day, 1, request.account_token)
                 console.log(`获取到${creatorList.length}个达人`)
-                sendToPopup("targetInvitation",`获取${creatorList.length}个达人`)
+                sendToPopup("targetInvitation", `获取${creatorList.length}个达人`, true)
+            }
+
+            //检查分组邀请数量
+            if (invitationNum >= 50 || invitationId === null) {
+                // 使用达人列表中的达人依次尝试创建分组
+                const groupCreationResult = await createInvitationGroupWithRetry(tab.id, request.invitation_group, oecSellerId, creatorList);
+
+                if (!groupCreationResult.success) {
+                    console.error("所有达人都尝试创建分组失败");
+                    resetSendState();
+                    return {
+                        success: false,
+                        msg_type: 'result',
+                        error: '创建分组失败',
+                        message: `创建分组失败: ${groupCreationResult.error?.message || '未知错误'}`
+                    };
+                }
+
+                invitationId = groupCreationResult.invitationId;
+                sendToPopup("targetInvitation", `创建邀约分组成功，分组id: ${invitationId}`)
+                messageSendState.successCount++;
+                invitationNum = 1;
+
+                // 保存分组信息到服务器
+                await saveGroupInfoToServer(invitationId, oecSellerId, request);
             }
 
             // 从达人列表中取出一个达人进行邀请
             const creator = creatorList.shift(); // 取出第一个达人
             const creatorId = creator.creator_oecuid.value;
 
-
             try {
                 // 邀请达人到分组
                 const inviteResult = await inviteCreatorsToGroup(tab.id, creatorId, invitationId, oecSellerId)
                 console.log(`邀请结果:`, inviteResult)
-                // 根据返回结果处理不同情况
-                if (inviteResult && inviteResult.code === 0) {
-                    // 成功邀请的情况
-                    if (inviteResult.data && inviteResult.data.success_cnt && inviteResult.data.success_cnt > 0) {
-                        // 更新计数
-                        messageSendState.successCount++;
-                        invitationNum++;
-                        //发送api保存数据
-                        const data = {
-                            "invitation_id": invitationId,
-                            "shop_id": oecSellerId,
-                            "creators": [oecSellerId],
-                            "products":request.invitation_group.product_list.map(product => product.product_id)
-                        }
-                        await fetch('https://jtldev.ainop.live/client/user/creator_collab_log', {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'Authorization': `Bearer ${request.account_token}` // 使用传入的账户令牌进行认证
-                            },
-                            body: JSON.stringify(data)
-                        });
 
-                        sendToPopup("targetInvitation", `成功邀请达人: ${creator.handle.value} 到分组: ${invitationId}`)
-                        sendToPopup("targetInvitation", `总邀请成功数量: ${messageSendState.successCount}/${isBenchmarkShop ? '∞' : messageSendState.needSendNum}`)
-                        sendToPopup("targetInvitation", `当前分组已邀请数量: ${invitationNum}/50`)
+                // 处理邀请结果
+                await handleInviteResult(inviteResult, creator, invitationId, oecSellerId, invitationNum, request, tab.id);
+
+                // 更新邀请计数
+                if (inviteResult && inviteResult.code === 0) {
+                    if (inviteResult.data && inviteResult.data.success_cnt && inviteResult.data.success_cnt > 0) {
+                        invitationNum++;
+                        sendToPopup("targetInvitation", `成功邀请达人: ${creator.handle.value} 到分组: ${invitationId}`, true)
+                        sendToPopup("targetInvitation", `总邀请成功数量: ${messageSendState.successCount}/${isBenchmarkShop ? '∞' : messageSendState.needSendNum}`, true)
+                        sendToPopup("targetInvitation", `当前分组已邀请数量: ${invitationNum}/50`, true)
                         console.log(`成功邀请达人: ${creator.handle.value} 到分组: ${invitationId}`)
                         console.log(`总邀请成功数量: ${messageSendState.successCount}/${isBenchmarkShop ? '∞' : messageSendState.needSendNum}`)
                         console.log(`当前分组已邀请数量: ${invitationNum}/50`)
                     }
-                    // 已经邀约过的情况 (invited_cnt > 0)
-                    else if (inviteResult.data && inviteResult.data.invited_cnt && inviteResult.data.invited_cnt > 0) {
-                        console.log(`达人 ${creator.handle.value} 已经被邀约过，跳过`)
-                        sendToPopup("targetInvitation",`达人 ${creator.handle.value} 已经被邀约过，跳过`)
-                    }
                 }
+
                 // 分组满了的情况
-                else if (inviteResult && inviteResult.code === 98001004) {
+                if (inviteResult && inviteResult.code === 98001004) {
                     console.log(`当前分组已满，需要创建新分组`)
-                    sendToPopup("targetInvitation",`当前分组已满，等待创建新分组`)
+                    sendToPopup("targetInvitation", `当前分组已满，等待创建新分组`, true)
                     // 设置invitationId为null，下次循环会创建新分组
                     invitationId = null;
                     // 将当前达人重新放回队列开头，以便在新分组中邀请
                     creatorList.unshift(creator);
                 }
-                // 其他错误情况
-                else {
-                    console.error(`邀请达人 ${creator.handle.value} 出现未知错误:`, inviteResult)
-                    sendToPopup("targetInvitation",`邀请达人 ${creator.handle.value} 出现未知错误:${inviteResult}`)
-                    // 继续处理下一个达人
-                }
 
             } catch (error) {
                 console.error(`邀请达人 ${creator.handle.value} 失败:`, error)
-                sendToPopup("targetInvitation",`邀请达人 ${creator.handle.value} 失败:${error}`)
+                sendToPopup("targetInvitation", `邀请达人 ${creator.handle.value} 失败:${error}`, true)
                 // 继续处理下一个达人
             }
         }
 
         resetSendState();
-        return {success: true, data: {msg_type: 'info', time: getFormattedDate(), text: `已完成所有邀约`}};
+        return {
+            success: true,
+            data: {msg_type: 'info', time: getFormattedDate(), text: `已完成所有邀约`, work_status: false}
+        };
 
     } catch (error) {
         console.error("邀约失败:", error);
-        return {success: false,msg_type:'result', error: error.message,message: `邀约失败:${error}`};
+        resetSendState();
+        return {success: false, msg_type: 'result', error: error.message, message: `邀约失败:${error}`};
     }
 }
 
@@ -957,7 +979,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 });
 
-function sendToPopup(msg_type, text = {}) {
+function sendToPopup(msg_type, text = {}, workStatus) {
     // 获取所有popup页面
     chrome.runtime.sendMessage({
         type: 'sendMessage',
@@ -965,6 +987,7 @@ function sendToPopup(msg_type, text = {}) {
         data: {
             "success": true,
             "data": {
+                "work_status": workStatus,
                 "msg_type": "info",
                 "time": getFormattedDate(),
                 "text": text
