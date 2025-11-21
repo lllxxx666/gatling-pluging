@@ -797,7 +797,14 @@ async function targetInvitation(request) {
             if (messageSendState.stopRequested) {
                 console.log("收到停止请求，终止邀约任务");
                 resetSendState();
-                return {success: true,msg_type:'info', data :{time: getFormattedDate(),text: `任务已手动停止，已完成 ${messageSendState.successCount} 个邀约`}};
+                return {
+                    success: true,
+                    data: {
+                        msg_type: 'info',
+                        time: getFormattedDate(),
+                        text: `任务已手动停止，已完成 ${messageSendState.successCount} 个邀约`
+                    }
+                };
             }
 
             //检查分组邀请数量
@@ -889,7 +896,7 @@ async function targetInvitation(request) {
         }
 
         resetSendState();
-        return {success: true,msg_type:'info', data :{time: getFormattedDate(),text: `已完成所有邀约`}};
+        return {success: true, data: {msg_type: 'info', time: getFormattedDate(), text: `已完成所有邀约`}};
 
     } catch (error) {
         console.error("邀约失败:", error);
@@ -951,15 +958,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 });
 
-function sendToPopup(msg_type,text = {}) {
+function sendToPopup(msg_type, text = {}) {
     // 获取所有popup页面
     chrome.runtime.sendMessage({
         type: 'sendMessage',
-        msg_type:msg_type,
-        data:{
+        msg_type: msg_type,
+        data: {
             "success": true,
-            "msg_type": "info",
             "data": {
+                "msg_type": "info",
                 "time": getFormattedDate(),
                 "text": text
             }
