@@ -669,6 +669,7 @@ async function getInvitationGroupId(tabId, invitationGroupData, oecSellerId) {
                     if (result && result.data.invitation && result.data.invitation.id) {
                         groupCreationResult = result;
                         console.log("分组创建成功:", groupCreationResult);
+                        messageSendState.successCount++;
                         return result.data.invitation.id;
                     } else {
                         resetSendState();
@@ -800,11 +801,11 @@ async function targetInvitation(request) {
             }
 
             //检查分组邀请数量
-            if (invitationNum >= 49 || invitationId === null) {
+            if (invitationNum >= 50 || invitationId === null) {
                 invitationId = await getInvitationGroupId(tab.id, request.invitation_group, oecSellerId)
                 console.log(`创建新分组，分组id: ${invitationId}`)
-                sendToPopup("targetInvitation",`创建邀约分组成功，分组id: ${invitationId}`)
-                invitationNum = 0;
+                sendToPopup("targetInvitation", `创建邀约分组成功，分组id: ${invitationId}`)
+                invitationNum = 1;
             }
 
             if (creatorList.length === 0) {
@@ -851,12 +852,12 @@ async function targetInvitation(request) {
                             body: JSON.stringify(data)
                         });
 
-                        sendToPopup("targetInvitation",`成功邀请达人: ${creator.handle.value} 到分组: ${invitationId}`)
-                        sendToPopup("targetInvitation",`总邀请成功数量: ${messageSendState.successCount}/${isBenchmarkShop ? '∞' : messageSendState.needSendNum}`)
-                        sendToPopup("targetInvitation",`当前分组已邀请数量: ${invitationNum}/49`)
+                        sendToPopup("targetInvitation", `成功邀请达人: ${creator.handle.value} 到分组: ${invitationId}`)
+                        sendToPopup("targetInvitation", `总邀请成功数量: ${messageSendState.successCount}/${isBenchmarkShop ? '∞' : messageSendState.needSendNum}`)
+                        sendToPopup("targetInvitation", `当前分组已邀请数量: ${invitationNum}/50`)
                         console.log(`成功邀请达人: ${creator.handle.value} 到分组: ${invitationId}`)
                         console.log(`总邀请成功数量: ${messageSendState.successCount}/${isBenchmarkShop ? '∞' : messageSendState.needSendNum}`)
-                        console.log(`当前分组已邀请数量: ${invitationNum}/49`)
+                        console.log(`当前分组已邀请数量: ${invitationNum}/50`)
                     }
                     // 已经邀约过的情况 (invited_cnt > 0)
                     else if (inviteResult.data && inviteResult.data.invited_cnt && inviteResult.data.invited_cnt > 0) {
