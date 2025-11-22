@@ -65,11 +65,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             response: data,
             timestamp: Date.now()
         }, '*');
+        sendResponse({success: true});
+        return true;
     }
-
-    // 必要时发送响应
-    sendResponse({success: true});
-    return true; // 表示异步发送响应
 });
 
 // // 初始化日志显示

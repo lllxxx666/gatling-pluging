@@ -471,6 +471,20 @@ async function getCreatorList(tabId, oecSellerId, needCount) {
     const totalPages = Math.ceil(needCount / 12);
 
     while (allCreators.length < needCount && messageSendState.currentPage < totalPages + messageSendState.currentPage) {
+        if (messageSendState.stopRequested) {
+            console.log("收到停止请求，终止邀约任务");
+            resetSendState();
+            await removeTaskOverlay(tabId)
+            return {
+                success: true,
+                data: {
+                    work_status:false,
+                    msg_type: 'info',
+                    time: getFormattedDate(),
+                    text: `任务已手动停止，已完成 ${messageSendState.successCount} 个邀约`
+                }
+            };
+        }
         try {
             // 获取存储的搜索条件并更新页码
             const storedSearch = await getStoredSearchData();
@@ -596,7 +610,23 @@ async function createInvitationGroup(tabId, data, oecSellerId) {
 }
 
 async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSellerId, creatorList) {
+    let invitationId;
     for (let i = 0; i < creatorList.length; i++) {
+        if (messageSendState.stopRequested) {
+            console.log("收到停止请求，终止邀约任务");
+            resetSendState();
+            await removeTaskOverlay(tabId)
+            return {
+                success: true,
+                data: {
+                    work_status:false,
+                    msg_type: 'info',
+                    time: getFormattedDate(),
+                    text: `任务已手动停止，已完成 ${messageSendState.successCount} 个邀约`
+                }
+            };
+        }
+
         const creator = creatorList[i];
         const creatorId = creator.creator_oecuid.value;
 
@@ -618,9 +648,25 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
             };
 
             console.log(`尝试使用达人 ${creator.handle.value} / id: ${creatorId} 创建分组`);
-            const invitationId = await createInvitationGroup(tabId, updatedInvitationData, oecSellerId);
-            console.log("分组创建成功:", invitationId);
-            return { success: true, invitationId };
+            const result = await createInvitationGroup(tabId, updatedInvitationData, oecSellerId);
+            switch (result.code){
+                case 0:
+                    if (result.data.invitation.id){
+                        invitationId = result.data.invitation.id;
+                        console.log(`创建成功，返回的邀请id: ${result.data.invitation.id}`);
+                        return {success: true, invitationId: result.data.invitation.id};
+                    }
+                    break;
+
+                case 16024019:
+                    console.log(`创建失败，剩余配额不足，请检查配额`);
+                    return {success: false,data:{work_status:false, error: "创建分组失败，剩余配额不足，请检查配额",message: "创建分组失败，剩余配额不足，请检查配额"}};
+
+                default:
+                    console.log(`创建失败，请检查参数`);
+                    return {success: false,data:{work_status:false, error: "创建分组失败，请检查参数",message: "创建分组失败，请检查参数"}};
+            }
+
 
         } catch (error) {
             console.warn(`使用达人 ${creator.handle.value} 创建分组失败:`, error.message);
@@ -628,7 +674,7 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
         }
     }
 
-    return { success: false, error: new Error("所有达人都尝试创建分组失败") };
+    return {success: false, data:{work_status:false, error: "创建分组失败，请检查参数",message: "创建分组失败，请检查参数"}};
 }
 
 async function saveGroupInfoToServer(invitationId, oecSellerId, request) {
@@ -815,14 +861,19 @@ async function targetInvitation(request) {
         let invitationNum = 0//分组已邀请数量
         let creatorList = [] //达人列表
 
+
+        await injectTaskOverlay(tab.id)
+
         while (isBenchmarkShop || messageSendState.successCount < messageSendState.needSendNum) {
             // 检查是否请求停止
             if (messageSendState.stopRequested) {
                 console.log("收到停止请求，终止邀约任务");
                 resetSendState();
+                await removeTaskOverlay(tab.id)
                 return {
                     success: true,
                     data: {
+                        work_status:false,
                         msg_type: 'info',
                         time: getFormattedDate(),
                         text: `任务已手动停止，已完成 ${messageSendState.successCount} 个邀约`
@@ -838,11 +889,15 @@ async function targetInvitation(request) {
                 // 计算需要获取的达人数量：固定9页(108个)或need_send_num，取较小值
                 const needCount = Math.min(108, messageSendState.needSendNum);
                 creatorList = await getCreatorList(tab.id, oecSellerId, needCount)
-
+                console.log(`需要获取的达人信息：`,creatorList)
+                if(creatorList.success){
+                    await removeTaskOverlay(tab.id)
+                    return creatorList
+                }
                 //通过api过滤重复达人
                 creatorList = await filterCreators(creatorList, oecSellerId, request.send_message.filter_day, 1, request.account_token)
                 console.log(`获取到${creatorList.length}个达人`)
-                sendToPopup("targetInvitation", `获取${creatorList.length}个达人`, true)
+                sendToPopup("targetInvitation", `获取到${creatorList.length}个达人`, true)
             }
 
             //检查分组邀请数量
@@ -853,12 +908,8 @@ async function targetInvitation(request) {
                 if (!groupCreationResult.success) {
                     console.error("所有达人都尝试创建分组失败");
                     resetSendState();
-                    return {
-                        success: false,
-                        msg_type: 'result',
-                        error: '创建分组失败',
-                        message: `创建分组失败: ${groupCreationResult.error?.message || '未知错误'}`
-                    };
+                    await removeTaskOverlay(tab.id)
+                    return groupCreationResult;
                 }
 
                 invitationId = groupCreationResult.invitationId;
@@ -913,6 +964,7 @@ async function targetInvitation(request) {
         }
 
         resetSendState();
+        await removeTaskOverlay(tab.id)
         return {
             success: true,
             data: {msg_type: 'info', time: getFormattedDate(), text: `已完成所有邀约`, work_status: false}
@@ -969,7 +1021,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         case "stopTargetInvitation": // 添加停止邀约处理
             stopTargetInvitation();
-            sendResponse({success: true, message: '已请求停止邀约任务'});
+            return true;
 
         default:
             console.warn('未知的消息类型：', request.type);
@@ -1064,3 +1116,215 @@ const decryptAES = async (encryptedText, key) => {
         return encryptedText;
     }
 };
+
+// 移除目标标签页的遮罩层
+async function removeTaskOverlay(tabId) {
+    try {
+        await chrome.scripting.executeScript({
+            target: {tabId: tabId},
+            world: "MAIN",
+            func: () => {
+                const overlay = document.getElementById('taskOverlay');
+                if (overlay) {
+                    overlay.remove();
+                }
+                // 移除动画样式（避免污染页面）
+                const spinStyle = document.querySelector('style[data-for="taskOverlaySpin"]');
+                if (spinStyle) {
+                    spinStyle.remove();
+                }
+            }
+        });
+    } catch (error) {
+        console.error('移除遮罩层失败:', error);
+    }
+}
+
+async function injectTaskOverlay(tabId) {
+    try {
+        // 第一步：先在页面注入消息接收脚本（运行在扩展上下文）
+        await chrome.scripting.executeScript({
+            target: {tabId: tabId},
+            world: "ISOLATED", // 扩展隔离上下文，可访问chrome API
+            func: (tabId) => {
+                // 监听页面发送的停止任务消息
+                window.addEventListener('message', (event) => {
+                    if (event.source === window && event.data.type === 'requestStopTask') {
+                        console.log('收到页面停止请求，转发给background');
+                        // 向扩展background发送停止消息
+                        chrome.runtime.sendMessage({
+                            type: 'stopTargetInvitation',
+                            data: null,
+                            timestamp: Date.now(),
+                            tabId: tabId
+                        }, (response) => {
+                            // 将响应结果回传给页面
+                            window.postMessage({
+                                type: 'stopTaskResponse',
+                                success: response?.success || false,
+                                message: response?.message || '停止失败'
+                            }, '*');
+                        });
+                    }
+                });
+            },
+            args: [tabId]
+        });
+
+        // 第二步：注入遮罩层DOM（运行在页面上下文）
+        await chrome.scripting.executeScript({
+            target: {tabId: tabId},
+            world: "MAIN",
+            func: () => {
+                // 移除已存在的遮罩层（防止重复添加）
+                const existingOverlay = document.getElementById('taskOverlay');
+                if (existingOverlay) {
+                    existingOverlay.remove();
+                }
+
+                // 创建遮罩层容器
+                const overlay = document.createElement('div');
+                overlay.id = 'taskOverlay';
+                overlay.style.cssText = `
+                    position: fixed;
+                    top: 0;
+                    left: 0;
+                    width: 100vw;
+                    height: 100vh;
+                    background-color: rgba(0, 0, 0, 0.75);
+                    z-index: 999999;
+                    display: flex;
+                    justify-content: center;
+                    align-items: center;
+                    flex-direction: column;
+                    backdrop-filter: blur(2px);
+                    transition: opacity 0.3s ease;
+                    opacity: 0;
+                `;
+
+                // 创建内容卡片
+                const contentCard = document.createElement('div');
+                contentCard.style.cssText = `
+                    background-color: #ffffff;
+                    padding: 40px 60px;
+                    border-radius: 12px;
+                    text-align: center;
+                    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+                    min-width: 300px;
+                `;
+
+                // 加载动画
+                const spinner = document.createElement('div');
+                spinner.style.cssText = `
+                    width: 40px;
+                    height: 40px;
+                    border: 4px solid #f3f3f3;
+                    border-top: 4px solid #dc3545;
+                    border-radius: 50%;
+                    animation: spin 1s linear infinite;
+                    margin: 0 auto 25px;
+                `;
+
+                // 添加动画样式（添加data属性便于后续移除）
+                const style = document.createElement('style');
+                style.setAttribute('data-for', 'taskOverlaySpin');
+                style.textContent = `
+                    @keyframes spin {
+                        0% { transform: rotate(0deg); }
+                        100% { transform: rotate(360deg); }
+                    }
+                `;
+                document.head.appendChild(style);
+
+                // 提示文本
+                const taskText = document.createElement('p');
+                taskText.textContent = '任务正在进行中……';
+                taskText.style.cssText = `
+                    font-size: 18px;
+                    color: #333333;
+                    margin: 0 0 30px 0;
+                    font-weight: 500;
+                    line-height: 1.5;
+                `;
+
+                // 停止按钮
+                const stopButton = document.createElement('button');
+                stopButton.textContent = '停止任务';
+                stopButton.style.cssText = `
+                    padding: 12px 30px;
+                    background-color: #dc3545;
+                    color: white;
+                    border: none;
+                    border-radius: 8px;
+                    cursor: pointer;
+                    font-size: 16px;
+                    font-weight: 500;
+                    transition: all 0.3s ease;
+                    box-shadow: 0 4px 6px rgba(220, 53, 69, 0.2);
+                `;
+
+                // 按钮交互效果
+                stopButton.onmouseover = () => {
+                    stopButton.style.backgroundColor = '#bb2d3b';
+                    stopButton.style.transform = 'translateY(-2px)';
+                    stopButton.style.boxShadow = '0 6px 8px rgba(220, 53, 69, 0.3)';
+                };
+                stopButton.onmouseout = () => {
+                    stopButton.style.backgroundColor = '#dc3545';
+                    stopButton.style.transform = 'translateY(0)';
+                    stopButton.style.boxShadow = '0 4px 6px rgba(220, 53, 69, 0.2)';
+                };
+                stopButton.onmousedown = () => {
+                    stopButton.style.transform = 'translateY(0)';
+                    stopButton.style.boxShadow = '0 2px 4px rgba(220, 53, 69, 0.2)';
+                };
+
+                // 【修复核心】停止按钮点击事件：通过postMessage向扩展上下文发消息
+                stopButton.addEventListener('click', () => {
+                    // 禁用按钮防止重复点击
+                    stopButton.disabled = true;
+                    stopButton.textContent = '停止中...';
+
+                    // 向扩展隔离上下文发送停止请求（页面上下文→扩展上下文）
+                    window.postMessage({type: 'requestStopTask'}, '*');
+
+                    // 监听扩展的响应消息
+                    const handleResponse = (event) => {
+                        if (event.source === window && event.data.type === 'stopTaskResponse') {
+                            // 移除监听器避免内存泄漏
+                            window.removeEventListener('message', handleResponse);
+
+                            if (event.data.success) {
+                                // 淡出动画后移除遮罩层
+                                overlay.style.opacity = '0';
+                                setTimeout(() => overlay.remove(), 300);
+                            } else {
+                                // 恢复按钮状态
+                                stopButton.disabled = false;
+                                stopButton.textContent = '停止任务';
+                                alert('停止任务失败，请重试！');
+                            }
+                        }
+                    };
+                    window.addEventListener('message', handleResponse);
+                });
+
+                // 组装DOM结构
+                contentCard.appendChild(spinner);
+                contentCard.appendChild(taskText);
+                contentCard.appendChild(stopButton);
+                overlay.appendChild(contentCard);
+                document.body.appendChild(overlay);
+
+                // 淡入动画
+                setTimeout(() => {
+                    overlay.style.opacity = '1';
+                }, 10);
+            }
+        });
+        console.log(`已向标签页（ID: ${tabId}）注入遮罩层`);
+    } catch (error) {
+        console.error('注入遮罩层失败:', error);
+        throw error; // 抛出错误，让主函数处理
+    }
+}
