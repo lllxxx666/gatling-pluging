@@ -70,30 +70,30 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 });
 
-// // 初始化日志显示
-// const messageBox = document.getElementById('message-box');
-// const messagesContainer = document.getElementById('messages');
-// const closeBtn = document.querySelector('.close-btn');
+// 初始化日志显示
+const messageBox = document.getElementById('message-box');
+const messagesContainer = document.getElementById('messages');
+const closeBtn = document.querySelector('.close-btn');
 
-// // 关闭消息框
-// closeBtn.addEventListener('click', () => {
-//     messageBox.style.display = 'none';
-// });
+// 关闭消息框
+closeBtn.addEventListener('click', () => {
+    messageBox.style.display = 'none';
+});
 
-// // 显示通信日志
-// function showLog(text, isError = false) {
-//     const logItem = document.createElement('div');
-//     logItem.style.margin = '4px 0';
-//     logItem.style.padding = '4px';
-//     logItem.style.borderRadius = '2px';
-//     logItem.style.backgroundColor = isError ? '#ffebee' : '#f1f8e9';
-//     logItem.style.color = isError ? '#c62828' : '#2e7d32';
-//     logItem.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
+// 显示通信日志
+function showLog(text, isError = false) {
+    const logItem = document.createElement('div');
+    logItem.style.margin = '4px 0';
+    logItem.style.padding = '4px';
+    logItem.style.borderRadius = '2px';
+    logItem.style.backgroundColor = isError ? '#ffebee' : '#f1f8e9';
+    logItem.style.color = isError ? '#c62828' : '#2e7d32';
+    logItem.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
 
-//     messagesContainer.appendChild(logItem);
-//     messagesContainer.scrollTop = messagesContainer.scrollHeight; // 滚动到底部
-//     messageBox.style.display = 'block'; // 显示消息框
-// }
+    messagesContainer.appendChild(logItem);
+    messagesContainer.scrollTop = messagesContainer.scrollHeight; // 滚动到底部
+    messageBox.style.display = 'block'; // 显示消息框
+}
 
-// // 初始日志
-// showLog('通信转发服务已启动');
+// 初始日志
+showLog('通信转发服务已启动');
