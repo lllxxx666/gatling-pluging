@@ -377,6 +377,7 @@ async function sendMessage(request) {
             // 检查是否请求停止
             if (messageSendState.stopRequested) {
                 console.log("收到停止请求，终止私信任务");
+                const successCount = messageSendState.successCount
                 resetSendState();
                 await removeTaskOverlay(tab.id)
                 return {
@@ -385,7 +386,7 @@ async function sendMessage(request) {
                         work_status: false,
                         msg_type: 'info',
                         time: getFormattedDate(),
-                        text: `任务已手动停止，已完成 ${messageSendState.successCount} 个私信`
+                        text: `任务已手动停止，已完成 ${successCount} 个私信`
                     }
                 };
             }
@@ -609,6 +610,7 @@ async function getCreatorList(tabId, oecSellerId, needCount) {
     while (allCreators.length < needCount && messageSendState.currentPage < totalPages + messageSendState.currentPage) {
         if (messageSendState.stopRequested) {
             console.log("收到停止请求，终止邀约任务");
+            const successCount = messageSendState.successCount
             resetSendState();
             await removeTaskOverlay(tabId)
             return {
@@ -617,7 +619,7 @@ async function getCreatorList(tabId, oecSellerId, needCount) {
                     work_status: false,
                     msg_type: 'info',
                     time: getFormattedDate(),
-                    text: `任务已手动停止，已完成 ${messageSendState.successCount} 个邀约`
+                    text: `任务已手动停止，已完成 ${successCount} 个邀约`
                 }
             };
         }
@@ -679,6 +681,7 @@ async function prefetchNextCreatorBatch(tabId, oecSellerId, needCount) {
     while (allCreators.length < needCount && messageSendState.currentPage < totalPages + messageSendState.currentPage) {
         if (messageSendState.stopRequested) {
             console.log("收到停止请求，终止预获取下一批达人数据任务");
+            const successCount = messageSendState.successCount
             resetSendState();
             await removeTaskOverlay(tabId)
             return {
@@ -687,7 +690,7 @@ async function prefetchNextCreatorBatch(tabId, oecSellerId, needCount) {
                     work_status: false,
                     msg_type: 'info',
                     time: getFormattedDate(),
-                    text: `任务已手动停止，已完成 ${messageSendState.successCount} 个邀约`
+                    text: `任务已手动停止，已完成 ${successCount} 个邀约`
                 }
             };
         }
@@ -749,8 +752,6 @@ async function filterCreators(creatorList, shopId, request) {
         }
     }
 
-    console.log("============:",data)
-
     try {
         // 将达人列表发送给自己服务器aip接口，获得去重后的达人列表
         const response = await fetch('https://jtldev.ainop.live/client/tk_creator/filter_uninvited', {
@@ -772,11 +773,6 @@ async function filterCreators(creatorList, shopId, request) {
         try {
             const key = 'BNuiM8RnI9CPlX0k';
             const decryptedData = await decryptAES(text, key);
-            console.log("解密后的数据:", decryptedData);
-            console.log("1111:",decryptedData !== text)
-            console.log("2222:",decryptedData.code === 200)
-            console.log("3333:",decryptedData.data)
-            console.log("4444:",Array.isArray(decryptedData.data.filtered))
             if (decryptedData !== text && decryptedData.code === 200 &&
                 decryptedData.data && Array.isArray(decryptedData.data.filtered)) {
                 const filteredCreators = creatorList.filter(creator =>
@@ -827,6 +823,7 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
     for (let i = 0; i < creatorList.length; i++) {
         if (messageSendState.stopRequested) {
             console.log("收到停止请求，终止邀约任务");
+            const successCount = messageSendState.successCount
             resetSendState();
             await removeTaskOverlay(tabId)
             return {
@@ -835,7 +832,7 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
                     work_status: false,
                     msg_type: 'info',
                     time: getFormattedDate(),
-                    text: `任务已手动停止，已完成 ${messageSendState.successCount} 个邀约`
+                    text: `任务已手动停止，已完成 ${successCount} 个邀约`
                 }
             };
         }
@@ -1106,6 +1103,7 @@ async function targetInvitation(request) {
             // 检查是否请求停止
             if (messageSendState.stopRequested) {
                 console.log("收到停止请求，终止邀约任务");
+                const successCount = messageSendState.successCount
                 resetSendState();
                 await removeTaskOverlay(tab.id)
                 return {
@@ -1114,7 +1112,7 @@ async function targetInvitation(request) {
                         work_status: false,
                         msg_type: 'info',
                         time: getFormattedDate(),
-                        text: `任务已手动停止，已完成 ${messageSendState.successCount} 个邀约`
+                        text: `任务已手动停止，已完成 ${successCount} 个邀约`
                     }
                 };
             }
