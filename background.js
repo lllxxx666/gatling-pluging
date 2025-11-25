@@ -404,7 +404,7 @@ async function sendMessage(request) {
 
                     // 计算需要获取的达人数量：固定9页(108个)或need_send_num，取较小值
                     const needCount = Math.min(108, messageSendState.needSendNum);
-                    creatorList = await getCreatorList(tab.id, oecSellerId, needCount)
+                    creatorList = await getCreatorList(tab.id, oecSellerId, needCount,"sendMessage")
                     console.log(`需要获取的达人信息：`, creatorList)
                     if (creatorList.success) {
                         await removeTaskOverlay(tab.id)
@@ -412,11 +412,14 @@ async function sendMessage(request) {
                     }
                 }
 
+                sendToPopup("sendMessage", `获取到${creatorList.length}个达人`, true)
+                sendToPopup("sendMessage", `开始去除邀约过的达人`, true)
+
                 //通过api过滤重复达人
                 //TODO 需要改成查私信的api
-                creatorList = await filterCreators(creatorList, oecSellerId, request.send_message.filter_day, 1, request.account_token)
-                console.log(`获取到${creatorList.length}个达人`)
-                sendToPopup("sendMessage", `获取到${creatorList.length}个达人`, true)
+                // creatorList = await filterCreators(creatorList, oecSellerId, request.send_message.filter_day, 1, request.account_token)
+                // console.log(`获取到${creatorList.length}个达人`)
+                // sendToPopup("sendMessage", `去重后剩余${creatorList.length}个达人`, true)
             }
 
             // 从达人列表中取出一个达人进行邀请
@@ -463,6 +466,9 @@ async function sendMessage(request) {
                                 if (result.success) {
                                     messageSendState.successCount++;
                                     console.log(`发送成功，当前计数: ${messageSendState.successCount}/${messageSendState.needSendNum}`);
+                                    sendToPopup("sendMessage", `达人${creatorId}消息发送成功，当前计数: ${messageSendState.successCount}/${messageSendState.needSendNum}`, true)
+                                }else {
+                                    sendToPopup("sendMessage", `达人${creatorId}消息发送失败，跳过`, true)
                                 }
                             } else {
                                 console.log(`达人${creatorId}超时未获取到发送结果`);
@@ -602,7 +608,7 @@ async function getAccountInfo() {
 }
 
 //查找达人
-async function getCreatorList(tabId, oecSellerId, needCount) {
+async function getCreatorList(tabId, oecSellerId, needCount,msgType) {
     let allCreators = [];
     // 计算需要请求的页数
     const totalPages = Math.ceil(needCount / 12);
@@ -650,7 +656,7 @@ async function getCreatorList(tabId, oecSellerId, needCount) {
                     }
                 };
                 await updateSearchData(nextPageSearch)
-                sendToPopup("targetInvitation", `获取第${messageSendState.currentPage}页达人成功`, true)
+                sendToPopup(msgType, `获取第${messageSendState.currentPage}页达人成功`, true)
 
             } else {
                 // 如果某一页没有数据，跳出循环
@@ -667,7 +673,7 @@ async function getCreatorList(tabId, oecSellerId, needCount) {
     return allCreators.slice(0, needCount);
 }
 
-async function prefetchNextCreatorBatch(tabId, oecSellerId, needCount) {
+async function prefetchNextCreatorBatch(tabId, oecSellerId, needCount,msgType) {
     if (messageSendState.isPrefetching) return;
 
     messageSendState.isPrefetching = true;
@@ -721,7 +727,7 @@ async function prefetchNextCreatorBatch(tabId, oecSellerId, needCount) {
                     }
                 };
                 await updateSearchData(nextPageSearch)
-                sendToPopup("targetInvitation", `预获取第${messageSendState.currentPage}页达人成功`, true)
+                sendToPopup(msgType, `预获取第${messageSendState.currentPage}页达人成功`, true)
 
             } else {
                 // 如果某一页没有数据，跳出循环
@@ -758,7 +764,8 @@ async function filterCreators(creatorList, shopId, request) {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${request.account_token}` // 使用传入的账户令牌进行认证
+                'Authorization': `Bearer ${request.account_token}`, // 使用传入的账户令牌进行认证
+                'x-client-type': 'web'
             },
             body: JSON.stringify(data)
         });
@@ -820,7 +827,10 @@ async function createInvitationGroup(tabId, data, oecSellerId) {
 
 async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSellerId, creatorList) {
     let invitationId;
-    for (let i = 0; i < creatorList.length; i++) {
+    // 创建一个副本用于遍历，避免在遍历时修改原数组
+    const creatorsToTry = [...creatorList];
+
+    for (let i = 0; i < creatorsToTry.length; i++) {
         if (messageSendState.stopRequested) {
             console.log("收到停止请求，终止邀约任务");
             const successCount = messageSendState.successCount
@@ -837,7 +847,7 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
             };
         }
 
-        const creator = creatorList[i];
+        const creator = creatorsToTry[i];
         const creatorId = creator.creator_oecuid.value;
 
         try {
@@ -862,12 +872,26 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
             console.log(`创建结果:`, result);
             switch (result.code) {
                 case 0:
-                    if (result.data.invitation.id) {
+                    // 检查是否存在 data.invitation.id
+                    if (result.data && result.data.invitation && result.data.invitation.id) {
                         invitationId = result.data.invitation.id;
                         console.log(`创建成功，返回的邀请id: ${result.data.invitation.id}`);
-                        return {success: true, data:{work_status: true, invitation_id: invitationId}};
+                        // 从原始列表中移除已使用的达人
+                        const indexInOriginal = creatorList.findIndex(c => c.creator_oecuid.value === creatorId);
+                        if (indexInOriginal > -1) {
+                            creatorList.splice(indexInOriginal, 1);
+                        }
+                        return {
+                            success: true,
+                            data: {work_status: true, invitation_id: invitationId, creator_list: creatorList}
+                        };
+                    } else {
+                        const indexInOriginal = creatorList.findIndex(c => c.creator_oecuid.value === creatorId);
+                        if (indexInOriginal > -1) {
+                            creatorList.splice(indexInOriginal, 1);
+                        }
+                        continue;
                     }
-                    break;
 
                 case 98001004:
                     return {
@@ -896,7 +920,12 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
                     console.log(`创建失败，请检查参数`);
                     return {
                         success: true,
-                        data: {msg_type: 'info',work_status: false, text: "创建分组失败，未知错误",time: getFormattedDate(),}
+                        data: {
+                            msg_type: 'info',
+                            work_status: false,
+                            text: "创建分组失败，未知错误",
+                            time: getFormattedDate(),
+                        }
                     };
             }
 
@@ -908,7 +937,7 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
 
     return {
         success: true,
-        data: {msg_type: 'info',work_status: false, text: "创建分组失败，未知错误",time: getFormattedDate(),}
+        data: {msg_type: 'info', work_status: false, text: "创建分组失败，未知错误", time: getFormattedDate(),}
     };
 }
 
@@ -925,7 +954,8 @@ async function saveGroupInfoToServer(invitationId, oecSellerId, request) {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${request.account_token}` // 使用传入的账户令牌进行认证
+                'Authorization': `Bearer ${request.account_token}`, // 使用传入的账户令牌进行认证
+                'x-client-type': 'web'
             },
             body: JSON.stringify(data)
         });
@@ -976,14 +1006,40 @@ async function handleInviteResult(inviteResult, creator, invitationId, oecSeller
         }
 
         if (Object.keys(data).length > 0) {
-            await fetch('https://jtldev.ainop.live/client/user/creator_collab_log', {
+            const response = await fetch('https://jtldev.ainop.live/client/user/creator_collab_log', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${request.account_token}` // 使用传入的账户令牌进行认证
+                    'Authorization': `Bearer ${request.account_token}`, // 使用传入的账户令牌进行认证
+                    'x-client-type': 'web'
                 },
                 body: JSON.stringify(data)
             });
+
+            if (!response.ok) {
+                console.error(`保存分组信息到服务器失败: ${response.status} ${response.statusText}`);
+            }
+
+            const text = await response.text();
+
+            try {
+                const key = 'BNuiM8RnI9CPlX0k';
+                const decryptedData = await decryptAES(text, key);
+                console.log('解密后的数据:', decryptedData)
+                // if (decryptedData !== text && decryptedData.code === 200 &&
+                //     decryptedData.data && Array.isArray(decryptedData.data.filtered)) {
+                //     const filteredCreators = creatorList.filter(creator =>
+                //         decryptedData.data.filtered.includes(creator.creator_oecuid.value)
+                //     );
+                //     return filteredCreators;
+                // } else {
+                //     console.warn('解密后数据格式不正确，返回所有达人');
+                //     return creatorList;
+                // }
+            } catch (decryptError) {
+                console.warn('解密失败，返回原文本:', text);
+                // return creatorList;
+            }
         }
     }
     // 其他错误情况
@@ -1130,18 +1186,19 @@ async function targetInvitation(request) {
 
                     // 计算需要获取的达人数量：固定9页(108个)或need_send_num，取较小值
                     const needCount = Math.min(108, messageSendState.needSendNum);
-                    creatorList = await getCreatorList(tab.id, oecSellerId, needCount)
+                    creatorList = await getCreatorList(tab.id, oecSellerId, needCount,"targetInvitation")
                     console.log(`需要获取的达人信息：`, creatorList)
                     if (creatorList.success) {
                         await removeTaskOverlay(tab.id)
                         return creatorList
                     }
                 }
+                sendToPopup("targetInvitation", `获取到${creatorList.length}个达人`, true)
+                sendToPopup("targetInvitation", `开始去除邀约过的达人`, true)
 
                 //通过api过滤重复达人
                 creatorList = await filterCreators(creatorList, oecSellerId, request)
-                console.log(`获取到${creatorList.length}个达人`)
-                sendToPopup("targetInvitation", `获取到${creatorList.length}个达人`, true)
+                sendToPopup("targetInvitation", `去重后剩余${creatorList.length}个达人`, true)
             }
 
             //检查分组邀请数量
@@ -1157,17 +1214,23 @@ async function targetInvitation(request) {
                 }
 
                 invitationId = groupCreationResult.data.invitation_id;
+                creatorList = groupCreationResult.data.creator_list;
                 sendToPopup("targetInvitation", `创建邀约分组成功，分组id: ${invitationId}`)
                 messageSendState.successCount++;
                 invitationNum = 1;
 
                 // 保存分组信息到服务器
-                await saveGroupInfoToServer(invitationId, oecSellerId, request);
+                // await saveGroupInfoToServer(invitationId, oecSellerId, request);
 
                 if (!messageSendState.isPrefetching) {
                     const needCount = Math.min(108, messageSendState.needSendNum);
-                    prefetchNextCreatorBatch(tab.id, oecSellerId, needCount);
+                    prefetchNextCreatorBatch(tab.id, oecSellerId, needCount,"targetInvitation");
                 }
+            }
+            console.log(`创建分组后剩余的达人数量：${creatorList.length}`)
+
+            if (creatorList.length === 0 && invitationId != null) {
+                continue
             }
 
             // 从达人列表中取出一个达人进行邀请
