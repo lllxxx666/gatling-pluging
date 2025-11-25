@@ -213,6 +213,12 @@ function targetInvitation(){
     }, '*');
 }
 
+function stopTargetInvitation(){
+    window.parent.postMessage({
+        type: 'stopTargetInvitation', data: null, timestamp: Date.now(), origin: window.location.href
+    }, '*');
+}
+
 function closeMessageWindow() {
     window.parent.postMessage({
         type: 'closeMessageWindow', data: null, timestamp: Date.now(), origin: window.location.href
@@ -276,6 +282,19 @@ function getProductList() {
 function getTiktokTabs() {
     window.parent.postMessage({
         type: 'getTiktokTabs', timestamp: Date.now(), origin: window.location.href
+    }, '*');
+}
+
+function creatorsCollect(){
+    const creatorsList =["finds_by_mama_rach","达人2","达人3","达人4"]
+    window.parent.postMessage({
+        type: 'creatorsCollect', data: creatorsList, timestamp: Date.now(), origin: window.location.href
+    }, '*');
+}
+
+function stopCreatorsCollect(){
+    window.parent.postMessage({
+        type: 'stopCreatorsCollect', data: null, timestamp: Date.now(), origin: window.location.href
     }, '*');
 }
 

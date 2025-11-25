@@ -121,6 +121,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             });
             return true;
 
+        case 'getCreatorDetail':
+            handleGetCreatorDetail(request.data, request.oec_seller_id).then((response) => {
+                sendResponse({success: true, data: response});
+            }).catch(err => {
+                sendResponse({success: false, error: err.message});
+            });
+            return true;
+
         default :
             sendResponse({success: false, error: '未知的消息类型'});
             return false;
@@ -302,6 +310,27 @@ async function handleInviteCreatorsToGroup(data, oecSellerId) {
 
     } catch (error) {
         console.error('邀约达人失败:', error);
+        throw error;
+    }
+}
+
+async function handleGetCreatorDetail(data,oecSellerId){
+    console.log(`[aiCon.js] handleGetCreatorDetail 获取达人详情开始发送请求:`, data);
+    try {
+        // 构造达人详情请求参数
+        const creatorDetailReq = {
+            url: `https://affiliate.tiktokshopglobalselling.com/api/v1/oec/affiliate/creator/marketplace/profile?user_language=zh-CN&aid=6556&app_name=i18n_ecom_alliance&device_id=0&fp=verify_midxzapm_jX7yby8f_pScM_49hr_ACWK_B0kdNnz9duhP&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+(Windows+NT+10.0%3B+Win64%3B+x64)+AppleWebKit%2F537.36+(KHTML,+like+Gecko)+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai&oec_seller_id=${oecSellerId}&shop_region=US`,
+            method: "POST",
+            contentType: "application/json",
+            referrer: `https://affiliate.tiktokshopglobalselling.com/connection/creator/detail&shop_region=US`,
+            bodyData: JSON.stringify(data)
+        };
+
+        // 发送请求并返回结果
+        return await goFetchHandle(creatorDetailReq);
+
+    } catch (error) {
+        console.error('获取达人详情失败:', error);
         throw error;
     }
 }
