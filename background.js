@@ -1045,6 +1045,9 @@ async function handleInviteResult(inviteResult, creator, invitationId, oecSeller
             }
         }
     }
+    else if (inviteResult && inviteResult.code === 16024021) {
+        sendToPopup("targetInvitation", `邀请达人 ${creator.handle.value} 失败：邀请中创建者的数量超过了关注者的限制`, true);
+    }
     // 其他错误情况
     else if (inviteResult && inviteResult.code !== 98001004) {
         console.error(`邀请达人 ${creator.handle.value} 出现未知错误:`, inviteResult);
