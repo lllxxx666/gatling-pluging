@@ -212,7 +212,7 @@ async function sendMessage(request) {
         const oecSellerId = accountInfo.binding_seller_id
 
         let creatorList = [] //达人列表
-        let nextCreatorBatch = null//预获取达人
+        let nextCreatorBatch = []//预获取达人
 
         await injectTaskOverlay(tab.id, msgType)
 
@@ -237,9 +237,9 @@ async function sendMessage(request) {
             if (creatorList.length === 0) {
                 sendToPopup("sendMessage", `开始获取达人，请稍等`, true)
 
-                if (nextCreatorBatch) {
+                if (nextCreatorBatch.length > 0) {
                     creatorList = nextCreatorBatch
-                    nextCreatorBatch = null
+                    nextCreatorBatch = []
                     console.log(`使用预获取的达人批次，剩余数量: ${creatorList.length}`);
                     messageSendState.isPrefetching = false;
                 } else {
@@ -273,7 +273,9 @@ async function sendMessage(request) {
 
             if (!messageSendState.isPrefetching) {
                 const needCount = Math.min(108, messageSendState.needSendNum);
-                nextCreatorBatch = prefetchNextCreatorBatch(tab.id, oecSellerId, needCount, "sendMessage");
+                prefetchNextCreatorBatch(tab.id, oecSellerId, needCount, "sendMessage").then(result => {
+                    nextCreatorBatch = result;
+                });
             }
 
             // 构造URL并打开新窗口
@@ -546,9 +548,8 @@ async function getCreatorList(tabId, oecSellerId, needCount, msgType) {
             throw error;
         }
     }
-
     // 截取需要的数量
-    return allCreators.slice(0, needCount);
+    return allCreators;
 }
 
 
@@ -743,8 +744,6 @@ async function prefetchNextCreatorBatch(tabId, oecSellerId, needCount, msgType) 
             throw error;
         }
     }
-
-    console.log(`预获取下一批达人数据成功，共${allCreators.length}个达人`);
     // 截取需要的数量
     return allCreators
 }
@@ -941,7 +940,7 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
 
     return {
         success: true,
-        data: {msg_type: 'info', work_status: false, text: "创建分组失败，未知错误", time: getFormattedDate(),}
+        data: {msg_type: 'info', work_status: true, text: "该页达人已全部邀约过", creator_list: creatorList}
     };
 }
 
@@ -1155,7 +1154,7 @@ async function targetInvitation(request) {
         let invitationId = null //分组id
         let invitationNum = 0//分组已邀请数量
         let creatorList = [] //达人列表
-        let nextCreatorBatch = null//预获取达人
+        let nextCreatorBatch = []//预获取达人
 
         await injectTaskOverlay(tab.id, "stopTargetInvitation")
 
@@ -1179,11 +1178,9 @@ async function targetInvitation(request) {
 
             if (creatorList.length === 0) {
                 sendToPopup("targetInvitation", `开始获取达人，请稍等`, true)
-
-                if (nextCreatorBatch) {
+                if (nextCreatorBatch.length > 0) {
                     creatorList = nextCreatorBatch
-                    nextCreatorBatch = null
-                    console.log(`使用预获取的达人批次，剩余数量: ${creatorList.length}`);
+                    nextCreatorBatch = []
                     messageSendState.isPrefetching = false;
                 } else {
                     const storedSearch = await getStoredSearchData(request.search_creator);
@@ -1192,7 +1189,6 @@ async function targetInvitation(request) {
                     // 计算需要获取的达人数量：固定9页(108个)或need_send_num，取较小值
                     const needCount = Math.min(108, messageSendState.needSendNum);
                     creatorList = await getCreatorList(tab.id, oecSellerId, needCount, "targetInvitation")
-                    console.log(`需要获取的达人信息：`, creatorList)
                     if (creatorList.success) {
                         await removeTaskOverlay(tab.id)
                         return creatorList
@@ -1206,6 +1202,13 @@ async function targetInvitation(request) {
                 sendToPopup("targetInvitation", `去重后剩余${creatorList.length}个达人`, true)
             }
 
+            if (!messageSendState.isPrefetching) {
+                const needCount = Math.min(108, messageSendState.needSendNum);
+                prefetchNextCreatorBatch(tab.id, oecSellerId, needCount, "targetInvitation").then(result => {
+                    nextCreatorBatch = result;
+                });
+            }
+
             //检查分组邀请数量
             if (invitationNum >= 50 || invitationId === null) {
                 // 使用达人列表中的达人依次尝试创建分组
@@ -1217,22 +1220,21 @@ async function targetInvitation(request) {
                     await removeTaskOverlay(tab.id)
                     return groupCreationResult;
                 }
+                if (groupCreationResult.data.creator_list.length <= 0) {
+                    sendToPopup("targetInvitation", `这批达人已加入其他邀约分组，正重新获取下一批达人...`, true)
+                    continue
+                }
 
                 invitationId = groupCreationResult.data.invitation_id;
                 creatorList = groupCreationResult.data.creator_list;
-                sendToPopup("targetInvitation", `创建邀约分组成功，分组id: ${invitationId}`,true)
+                sendToPopup("targetInvitation", `创建邀约分组成功，分组id: ${invitationId}`, true)
                 messageSendState.successCount++;
                 invitationNum = 1;
-
+                sendToPopup("targetInvitation", `创建分组后剩余${creatorList.length}个达人`, true)
                 // 保存分组信息到服务器
                 // await saveGroupInfoToServer(invitationId, oecSellerId, request);
 
-                if (!messageSendState.isPrefetching) {
-                    const needCount = Math.min(108, messageSendState.needSendNum);
-                    nextCreatorBatch = prefetchNextCreatorBatch(tab.id, oecSellerId, needCount, "targetInvitation");
-                }
             }
-            console.log(`创建分组后剩余的达人数量：${creatorList.length}`)
 
             if (creatorList.length === 0 && invitationId != null) {
                 continue
