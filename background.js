@@ -1220,7 +1220,7 @@ async function targetInvitation(request) {
 
                 invitationId = groupCreationResult.data.invitation_id;
                 creatorList = groupCreationResult.data.creator_list;
-                sendToPopup("targetInvitation", `创建邀约分组成功，分组id: ${invitationId}`)
+                sendToPopup("targetInvitation", `创建邀约分组成功，分组id: ${invitationId}`,true)
                 messageSendState.successCount++;
                 invitationNum = 1;
 
