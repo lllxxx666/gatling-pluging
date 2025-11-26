@@ -214,7 +214,7 @@ async function sendMessage(request) {
         let creatorList = [] //达人列表
         let nextCreatorBatch = null//预获取达人
 
-        await injectTaskOverlay(tab.id,msgType)
+        await injectTaskOverlay(tab.id, msgType)
 
         while (isBenchmarkShop || messageSendState.successCount < messageSendState.needSendNum) {
             // 检查是否请求停止
@@ -551,31 +551,126 @@ async function getCreatorList(tabId, oecSellerId, needCount, msgType) {
     return allCreators.slice(0, needCount);
 }
 
+
 async function getCreatorDetail(tabId, creatorId, oecSellerId) {
     try {
-        const creatorDetail = await new Promise(resolve => {
-            const requestData = {
-                data: {
-                    "creator_oec_id": creatorId,
-                    "profile_types": [1]
-                },
-                oec_seller_id: oecSellerId,
-                type: "getCreatorDetail"
-            };
-            chrome.tabs.sendMessage(tabId, requestData, (response) => {
-                if (response && response.success && response.data.code === 0) {
-                    resolve(response.data);
-                } else {
-                    resolve(null);
-                }
-            });
-        });
-        if (creatorDetail) {
-            return {success: true, data: creatorDetail}; // 返回成功结果
-        } else {
-            return {success: false, error: '获取达人详情数据失败'};
+        let data = {}
+        let categoryData = {}
+        const categoryResponse = await fetch(`https://starling-oversea.byteoversea.com/check_and_get_text/d6d0a9902ecb11eb8cdea93eab94775b/normal/category?lang=zh,zh-CN,en`, {
+            method: 'GET',
+        })
+        const categoryResult = await categoryResponse.json()
+
+        // 提取类目数据
+        if (categoryResult && categoryResult.message && categoryResult.message.Data) {
+            categoryData = categoryResult.message.Data
         }
 
+        for (let i = 1; i < 4; i++) {
+            const creatorDetail = await new Promise(resolve => {
+                const requestData = {
+                    data: {
+                        "creator_oec_id": creatorId,
+                        "profile_types": [i]
+                    },
+                    oec_seller_id: oecSellerId,
+                    type: "getCreatorDetail"
+                };
+                chrome.tabs.sendMessage(tabId, requestData, (response) => {
+                    if (response && response.success && response.data.code === 0) {
+                        resolve(response.data);
+                    } else {
+                        resolve(null);
+                    }
+                });
+            });
+            if (creatorDetail.code === 0) {
+                const creatorProfile = creatorDetail.creator_profile;
+                switch (i) {
+                    case 1:
+                        if (creatorProfile.category && creatorProfile.category.value) {
+                            const categoryValue = creatorProfile.category.value;
+                            data.OneCategory = '无';
+                            data.TwoCategory = '无';
+                            data.ThreeCategory = '无';
+                            if (categoryValue.length > 0) {
+                                data.OneCategory = categoryData[categoryValue[0].starling_key] || categoryValue[0].name || '无';
+                            }
+                            if (categoryValue.length > 1) {
+                                data.TwoCategory = categoryData[categoryValue[1].starling_key] || categoryValue[1].name || '无';
+                            }
+                            if (categoryValue.length > 2) {
+                                data.ThreeCategory = categoryData[categoryValue[2].starling_key] || categoryValue[2].name || '无';
+                            }
+                        } else {
+                            data.OneCategory = '无';
+                            data.TwoCategory = '无';
+                            data.ThreeCategory = '无';
+                        }
+                        data.FansNum = creatorProfile.follower_cnt.value || 0
+                        break;
+                    case 2:
+                        data.GmvRevenue = creatorProfile.med_gmv_revenue.value.format || 0
+                        data.FulfillmentRate = creatorProfile.sample_fulfillment_rate.value || 0
+                        data.VideoGpm = creatorProfile.ec_video_gpm.value.minimal_format || 0
+                        break;
+                    case 3:
+                        if (creatorProfile.follower_genders_v2 && creatorProfile.follower_genders_v2.value) {
+                            const genderData = creatorProfile.follower_genders_v2.value;
+                            data.MaleRatio = 0;
+                            data.FemaleRatio = 0;
+                            for (let j = 0; j < genderData.length; j++) {
+                                const genderItem = genderData[j];
+                                if (genderItem.key === 'male') {
+                                    data.MaleRatio = genderItem.value || 0;
+                                } else if (genderItem.key === 'female') {
+                                    data.FemaleRatio = genderItem.value || 0;
+                                }
+                            }
+                        } else {
+                            data.MaleRatio = 0;
+                            data.FemaleRatio = 0;
+                        }
+
+                        if (creatorProfile.follower_ages_v2 && creatorProfile.follower_ages_v2.value) {
+                            const ageData = creatorProfile.follower_ages_v2.value;
+                            data.Age18_24 = 0;
+                            data.Age25_34 = 0;
+                            data.Age35_44 = 0;
+                            data.Age45_54 = 0;
+                            data.Age55Plus = 0;
+                            for (let j = 0; j < ageData.length; j++) {
+                                const ageItem = ageData[j];
+                                switch (ageItem.key) {
+                                    case "18-24":
+                                        data.Age18_24 = ageItem.value || 0;
+                                        break;
+                                    case "25-34":
+                                        data.Age25_34 = ageItem.value || 0;
+                                        break;
+                                    case "35-44":
+                                        data.Age35_44 = ageItem.value || 0;
+                                        break;
+                                    case "45-54":
+                                        data.Age45_54 = ageItem.value || 0;
+                                        break;
+                                    case "55+":
+                                        data.Age55Plus = ageItem.value || 0;
+                                        break;
+                                }
+                            }
+                        } else {
+                            data.Age18_24 = 0;
+                            data.Age25_34 = 0;
+                            data.Age35_44 = 0;
+                            data.Age45_54 = 0;
+                            data.Age55Plus = 0;
+                        }
+                        break;
+                }
+            }
+        }
+        return {success: true, data: data};
     } catch (e) {
         console.error("获取达人详情数据失败:", e);
         return {success: false, error: e.message};
@@ -1062,7 +1157,7 @@ async function targetInvitation(request) {
         let creatorList = [] //达人列表
         let nextCreatorBatch = null//预获取达人
 
-        await injectTaskOverlay(tab.id,"stopTargetInvitation")
+        await injectTaskOverlay(tab.id, "stopTargetInvitation")
 
         while (isBenchmarkShop || messageSendState.successCount < messageSendState.needSendNum) {
             // 检查是否请求停止
@@ -1286,7 +1381,12 @@ async function creatorsCollect(request) {
                         msg_type: 'result',
                         work_status: false,
                         time: getFormattedDate(),
-                        text: {total: totalProcessed, success: successCount, fail: failCount, creator_detail: creatorDetails}
+                        text: {
+                            total: totalProcessed,
+                            success: successCount,
+                            fail: failCount,
+                            creator_detail: creatorDetails
+                        }
                     }
                 };
             }
@@ -1311,6 +1411,23 @@ async function creatorsCollect(request) {
                         const detailResult = await getCreatorDetail(tab.id, creatorList[j].creator_oecuid.value, oecSellerId);
                         console.log(`获取达人 ${creatorName} 详情成功:`, detailResult);
                         if (detailResult && detailResult.success) {
+                            let VideoGmvRate = 0
+                            let LiveGmvRate = 0
+                            if (creatorList[j].med_gmv_revenue.value.value !== '' && creatorList[j].med_gmv_revenue.value.value !== '0') {
+                                if (creatorList[j].video_gmv.value.value !== '' && creatorList[j].video_gmv.value.value !== '0') {
+                                    VideoGmvRate = parseFloat(creatorList[j].video_gmv.value.value) / parseFloat(creatorList[j].med_gmv_revenue.value.value)
+                                }
+                                if (creatorList[j].live_gmv.value.value !== '' && creatorList[j].live_gmv.value.value !== '0') {
+                                    LiveGmvRate = parseFloat(creatorList[j].live_gmv.value.value) / parseFloat(creatorList[j].med_gmv_revenue.value.value)
+                                }
+                            }
+
+                            detailResult.data = {
+                                ...detailResult.data,
+                                VideoPlayCnt: creatorList[j].video_play_cnt_med.value,
+                                VideoGmvRate: VideoGmvRate,
+                                LiveGmvRate: LiveGmvRate,
+                            }
                             successCount++;
                             found = true;
                             // 保存达人详情
@@ -1329,13 +1446,22 @@ async function creatorsCollect(request) {
                 }
                 if (!found) {
                     failCount++;
+                    creatorDetails.push({
+                        nickname: creatorName,
+                        detail: {}
+                    });
                     console.log(`达人 ${creatorName} 昵称不匹配`);
                 }
 
                 // 每处理5个达人发送一次进度消息
                 if ((i + 1) % 5 === 0 || i === totalProcessed - 1) {
                     sendToPopup("creatorsCollect",
-                        {total: totalProcessed, success: successCount, fail: failCount, creator_detail: creatorDetails},
+                        {
+                            total: totalProcessed,
+                            success: successCount,
+                            fail: failCount,
+                            creator_detail: creatorDetails
+                        },
                         true);
                 }
 
@@ -1354,7 +1480,12 @@ async function creatorsCollect(request) {
                 msg_type: 'result',
                 work_status: false,
                 time: getFormattedDate(),
-                text: {total: totalProcessed, success: successCount, fail: failCount, creator_detail: creatorDetails}
+                text: {
+                    total: totalProcessed,
+                    success: successCount,
+                    fail: failCount,
+                    creator_detail: creatorDetails
+                }
             }
         };
 
@@ -1368,7 +1499,7 @@ async function creatorsCollect(request) {
 
 }
 
-function stopCreatorsCollect(){
+function stopCreatorsCollect() {
     messageSendState.stopRequested = true;
 }
 
@@ -1575,7 +1706,7 @@ async function removeTaskOverlay(tabId) {
     }
 }
 
-async function injectTaskOverlay(tabId,msgType) {
+async function injectTaskOverlay(tabId, msgType) {
     try {
         // 第一步：先在页面注入消息接收脚本（运行在扩展上下文）
         await chrome.scripting.executeScript({
