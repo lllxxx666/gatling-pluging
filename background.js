@@ -214,7 +214,7 @@ async function sendMessage(request) {
         let creatorList = [] //达人列表
         let nextCreatorBatch = []//预获取达人
 
-        await injectTaskOverlay(tab.id, msgType)
+        await injectTaskOverlay(tab.id, "stopSendMessage")
 
         while (isBenchmarkShop || messageSendState.successCount < messageSendState.needSendNum) {
             // 检查是否请求停止
@@ -1044,6 +1044,9 @@ async function handleInviteResult(inviteResult, creator, invitationId, oecSeller
                 // return creatorList;
             }
         }
+    }
+    else if (inviteResult && inviteResult.code === 16024021) {
+        sendToPopup("targetInvitation", `邀请达人 ${creator.handle.value} 失败：邀请中创建者的数量超过了关注者的限制`, true);
     }
     // 其他错误情况
     else if (inviteResult && inviteResult.code !== 98001004) {

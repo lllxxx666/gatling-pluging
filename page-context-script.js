@@ -210,12 +210,12 @@ window.SendImage = async function (imageUrl) {
 };
 
 // 发送商品卡
-window.SendGoodsCard = async function (goodsName) {
+window.SendGoodsCard = async function (message) {
     const sendButton = await window.rpa.waitElement(".arco-btn-primary", 10);
     if (!sendButton) {
         throw "未查找到发送按钮";
     }
-    if (goodsName === '') {
+    if (message.content === '') {
         return false;
     }
     const tabElements = document.querySelector("#arco-tabs-0-tab-1 > span > span > div > div:nth-child(1)");
@@ -225,7 +225,18 @@ window.SendGoodsCard = async function (goodsName) {
     if (!searchInput) {
         throw "未找到搜索输入框";
     }
-    await window.rpa.inputText(searchInput, goodsName);
+
+    if (message.productSelectType === "id") {
+        const selectTrigger = document.querySelector("#arco-tabs-0-panel-1 > div > div > div.m4b-input-group-select > div.arco-select.arco-select-single.arco-select-size-default.m4b-select.m4b-new-select.m4b-select.m4b-input-group-select-child.m4b-select-has-tooltip-error.m4b-select-multiple-nowrap")
+        await window.rpa.clickButton(selectTrigger);
+        await window.rpa.sleep(1000);
+        const idOption = document.querySelector('li[role="option"]:not(.arco-select-option-selected)');
+        if (idOption) {
+            await window.rpa.clickButton(idOption);
+            await window.rpa.sleep(500);
+        }
+    }
+    await window.rpa.inputText(searchInput, message.content);
     await window.rpa.sleep(1000);
     const searchIcon = document.getElementById("workbench-container").getElementsByClassName("arco-input-group-suffix")[0];
     await window.rpa.clickButton(searchIcon);
@@ -295,7 +306,7 @@ window.sendMessageToCreator = async function (scriptParams) {
                     break;
                 case "goods":
                     try {
-                        sendSuccess = await window.SendGoodsCard(messageItem.content);
+                        sendSuccess = await window.SendGoodsCard(messageItem);
                         if (!sendSuccess) {
                             console.log("发送商品失败");
                             return false;
