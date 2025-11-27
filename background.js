@@ -214,7 +214,7 @@ async function sendMessage(request) {
         let creatorList = [] //达人列表
         let nextCreatorBatch = []//预获取达人
 
-        await injectTaskOverlay(tab.id, msgType)
+        await injectTaskOverlay(tab.id, "stopSendMessage")
 
         while (isBenchmarkShop || messageSendState.successCount < messageSendState.needSendNum) {
             // 检查是否请求停止

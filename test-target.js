@@ -245,10 +245,10 @@ function sendMessage() {
             "is_benchmark_shop": false,//是否对标店铺
             "need_send_num":100,//需要发送的达人数量
             "filter_day":7,//过滤重复达人(天)
-            "message_type":[//消息类型(上限5条，文字:type=text;图片type=image;商品标题type=goods;)
+            "message_type":[//消息类型(上限5条，文字:type=text;图片type=image;商品卡type=goods;)
                 {"content": "hello", "type": "text"},
-                {"content": "hello", "type": "good","productSelectType":"id"},
-                {"content": "hello", "type": "good","productSelectType":"name"},
+                {"content": "hello", "type": "goods","productSelectType":"id"},
+                {"content": "hello", "type": "goods","productSelectType":"name"},
                 {"content": "hello", "type": "text"}
             ]
         }
