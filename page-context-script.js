@@ -259,8 +259,13 @@ window.sendMessageToCreator = async function (scriptParams) {
                 throw "未查找到发送按钮";
             }
         } catch (e) {
-            console.log("私信页面加载失败 请检查网络环境");
-            return false;
+            return {success: false, work_status: false, error: '私信页面加载失败 请检查网络环境'};
+        }
+
+        const errorModalContent = document.querySelector(".arco-modal-content");
+        if (errorModalContent) {
+            const modalText = errorModalContent.textContent.trim();
+            return {success: false, work_status: false, error: modalText};
         }
 
         let sendSuccess = false;
@@ -269,7 +274,7 @@ window.sendMessageToCreator = async function (scriptParams) {
 
         if (!Array.isArray(chatMsgItems) || chatMsgItems.length === 0) {
             console.log("没有消息需要发送");
-            return true;
+            return {success: false, work_status: false, error: '请填写需要发送的内容'};
         }
 
         for (let i = 0; i < chatMsgItems.length; i++) {
@@ -285,11 +290,11 @@ window.sendMessageToCreator = async function (scriptParams) {
                         sendSuccess = await window.SendTextContent(messageItem.content);
                         if (!sendSuccess) {
                             console.log("发送文本失败");
-                            return false;
+                            return {success: false, work_status: true, error: '发送文本失败'};
                         }
                     } catch (error) {
                         console.error("发送文本时出错:", error);
-                        return false;
+                        return {success: false, work_status: true, error: '发送文本失败'};
                     }
                     break;
                 case "image":
@@ -297,11 +302,11 @@ window.sendMessageToCreator = async function (scriptParams) {
                         sendSuccess = await window.SendImage(messageItem.content);
                         if (!sendSuccess) {
                             console.log("发送图片失败");
-                            return false;
+                            return {success: false, work_status: true, error: '发送图片失败'};
                         }
                     } catch (error) {
                         console.error("发送图片时出错:", error);
-                        return false;
+                        return {success: false, work_status: true, error: '发送图片失败'};
                     }
                     break;
                 case "goods":
@@ -309,11 +314,11 @@ window.sendMessageToCreator = async function (scriptParams) {
                         sendSuccess = await window.SendGoodsCard(messageItem);
                         if (!sendSuccess) {
                             console.log("发送商品失败");
-                            return false;
+                            return {success: false, work_status: true, error: '发送商品失败'};
                         }
                     } catch (error) {
                         console.error("发送商品时出错:", error);
-                        return false;
+                        return {success: false, work_status: true, error: '发送商品失败'};
                     }
                     break;
                 default:
@@ -326,10 +331,10 @@ window.sendMessageToCreator = async function (scriptParams) {
         }
 
         await window.rpa.sleep(1000);
-        return true;
+        return {success: true, work_status: true};
 
     } catch (error) {
         console.error("出现运行私信错误：" + error);
-        return false;
+        return {success: false, work_status: false};
     }
 };

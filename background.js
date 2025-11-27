@@ -314,7 +314,7 @@ async function sendMessage(request) {
                             // 处理结果
                             if (result) {
                                 console.log(`达人${creatorId}消息发送结果:`, result);
-                                if (result.success) {
+                                if (result.success.success) {
                                     messageSendState.successCount++;
                                     console.log(`发送成功，当前计数: ${messageSendState.successCount}/${messageSendState.needSendNum}`);
 
@@ -339,7 +339,7 @@ async function sendMessage(request) {
 
                                     sendToPopup("sendMessage", `达人${creator.handle.value}消息发送成功，当前计数: ${messageSendState.successCount}/${messageSendState.needSendNum}`, true)
                                 } else {
-                                    sendToPopup("sendMessage", `达人${creator.handle.value}消息发送失败，跳过`, true)
+                                    sendToPopup("sendMessage", `达人${creator.handle.value}消息发送失败:${result.success.error}，跳过`, result.success.work_status)
                                 }
                             } else {
                                 console.log(`达人${creatorId}超时未获取到发送结果`);
@@ -348,6 +348,9 @@ async function sendMessage(request) {
                             chrome.storage.local.remove('messageSendResult');
                             // 关闭标签页
                             chrome.tabs.remove(newTab.id);
+                            if (!result.success.work_status) {
+                                stopSendMessage();
+                            }
                             await new Promise(resolve => setTimeout(resolve, 1000));
                             resolve();
 
