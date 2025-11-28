@@ -614,9 +614,21 @@ async function getCreatorDetail(tabId, creatorId, oecSellerId) {
                         data.FansNum = creatorProfile.follower_cnt.value || 0
                         break;
                     case 2:
-                        data.GmvRevenue = creatorProfile.med_gmv_revenue.value.format || 0
+                        let gmvRevenue = 0;
+                        if (creatorProfile.med_gmv_revenue.value) {
+                            gmvRevenue = creatorProfile.med_gmv_revenue.value.format;
+                        } else {
+                            gmvRevenue = creatorProfile.med_gmv_revenue_range.value;
+                        }
+                        data.GmvRevenue = gmvRevenue;
                         data.FulfillmentRate = creatorProfile.sample_fulfillment_rate.value || 0
-                        data.VideoGpm = creatorProfile.ec_video_gpm.value.minimal_format || 0
+                        let VideoGpm = 0;
+                        if(creatorProfile.ec_video_gpm.value){
+                            VideoGpm = creatorProfile.ec_video_gpm.value.minimal_format
+                        }else{
+                            VideoGpm = creatorProfile.video_gpm_range.value
+                        }
+                        data.VideoGpm = VideoGpm
                         break;
                     case 3:
                         if (creatorProfile.follower_genders_v2 && creatorProfile.follower_genders_v2.value) {
@@ -1421,12 +1433,14 @@ async function creatorsCollect(request) {
                         if (detailResult && detailResult.success) {
                             let VideoGmvRate = 0
                             let LiveGmvRate = 0
-                            if (creatorList[j].med_gmv_revenue.value.value !== '' && creatorList[j].med_gmv_revenue.value.value !== '0') {
-                                if (creatorList[j].video_gmv.value.value !== '' && creatorList[j].video_gmv.value.value !== '0') {
-                                    VideoGmvRate = parseFloat(creatorList[j].video_gmv.value.value) / parseFloat(creatorList[j].med_gmv_revenue.value.value)
-                                }
-                                if (creatorList[j].live_gmv.value.value !== '' && creatorList[j].live_gmv.value.value !== '0') {
-                                    LiveGmvRate = parseFloat(creatorList[j].live_gmv.value.value) / parseFloat(creatorList[j].med_gmv_revenue.value.value)
+                            if (creatorList[j].med_gmv_revenue.value){
+                                if (creatorList[j].med_gmv_revenue.value.value !== '' && creatorList[j].med_gmv_revenue.value.value !== '0') {
+                                    if (creatorList[j].video_gmv.value.value !== '' && creatorList[j].video_gmv.value.value !== '0') {
+                                        VideoGmvRate = parseFloat(creatorList[j].video_gmv.value.value) / parseFloat(creatorList[j].med_gmv_revenue.value.value)
+                                    }
+                                    if (creatorList[j].live_gmv.value.value !== '' && creatorList[j].live_gmv.value.value !== '0') {
+                                        LiveGmvRate = parseFloat(creatorList[j].live_gmv.value.value) / parseFloat(creatorList[j].med_gmv_revenue.value.value)
+                                    }
                                 }
                             }
 
@@ -1443,11 +1457,6 @@ async function creatorsCollect(request) {
                                 nickname: creatorName,
                                 detail: detailResult.data
                             });
-
-                            console.log(`达人 ${creatorName} 处理成功`);
-                        } else {
-                            failCount++;
-                            console.log(`达人 ${creatorName} 获取详情失败`);
                         }
                         break;
                     }
