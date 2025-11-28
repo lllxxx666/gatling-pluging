@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Chrome插件iframe通信示例",
+  "name": "达人加特林-TikTOK网红达人建联工具",
   "version": "1.1",
-  "description": "通过iframe打开目标网页并实现按钮点击与background通信的Chrome插件",
+  "description": "达人加特林-TikTOK网红达人建联工具",
   "action": {
     "default_icon": {
-      "16": "icons/icon16.svg",
-      "48": "icons/icon48.svg",
-      "128": "icons/icon128.svg"
-    }
+			"16": "icons/logo.png",
+			"48": "icons/logo.png",
+			"128": "icons/logo.png"
+		}
   },
   "background": {
 		"service_worker": "background.js",
@@ -61,8 +61,8 @@
     }
   ],
   "icons": {
-    "16": "icons/icon16.svg",
-    "48": "icons/icon48.svg",
-    "128": "icons/icon128.svg"
-  }
+		"16": "icons/logo.png",
+		"48": "icons/logo.png",
+		"128": "icons/logo.png"
+	}
 }
