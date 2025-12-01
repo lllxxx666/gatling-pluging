@@ -1,25 +1,31 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Chrome插件示例 - iframe通信</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chrome插件示例 - iframe通信</title>
     <style>  html, body {
         padding: 0;
         margin: 0;
         font-family: Arial, sans-serif;
-        overflow: hidden;
         height: 100%;
     }
     .iframe-container {
         width: 100%;
         height: 100%;
         position: relative;
+        overflow: auto;
+        min-width: 1280px;
+        min-height: 800px;
     }
     iframe {
         width: 100%;
         height: 100%;
         border: none;
+        min-width: 1280px;
+        min-height: 800px;
+        overflow: hidden;
+        display: block;
     }
     </style>
 </head>
