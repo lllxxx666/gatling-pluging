@@ -1,3 +1,14 @@
+const TARGET_DOMAINS = [
+    "*://*.tiktokshopglobalselling.com/*",
+    "*://*.tiktokshop.com/*" // 添加新的域名
+];
+
+async function getTabsByDomains(domains) {
+    return await new Promise(resolve => {
+        chrome.tabs.query({url: domains}, resolve);
+    });
+}
+
 // 新增状态跟踪变量
 let messageSendState = {
     successCount: 0,       // 成功发送计数
@@ -180,10 +191,7 @@ async function sendMessage(request) {
 
     try {
         // 获取店铺信息
-        const tabs = await new Promise(resolve => {
-            chrome.tabs.query({url: ["*://*.tiktokshopglobalselling.com/*"]}, resolve);
-        });
-
+        const tabs = await getTabsByDomains(TARGET_DOMAINS);
         if (tabs.length === 0) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
@@ -393,10 +401,7 @@ async function getProductList(request) {
 
     try {
         // 获取店铺信息
-        const tabs = await new Promise(resolve => {
-            chrome.tabs.query({url: ["*://*.tiktokshopglobalselling.com/*"]}, resolve);
-        });
-
+        const tabs = await getTabsByDomains(TARGET_DOMAINS);
         if (tabs.length === 0) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
@@ -453,10 +458,7 @@ async function getProductList(request) {
 async function getAccountInfo() {
     try {
         // 获取店铺信息
-        const tabs = await new Promise(resolve => {
-            chrome.tabs.query({url: ["*://*.tiktokshopglobalselling.com/*"]}, resolve);
-        });
-
+        const tabs = await getTabsByDomains(TARGET_DOMAINS);
         if (tabs.length === 0) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
@@ -623,9 +625,9 @@ async function getCreatorDetail(tabId, creatorId, oecSellerId) {
                         data.GmvRevenue = gmvRevenue;
                         data.FulfillmentRate = creatorProfile.sample_fulfillment_rate.value || 0
                         let VideoGpm = 0;
-                        if(creatorProfile.ec_video_gpm.value){
+                        if (creatorProfile.ec_video_gpm.value) {
                             VideoGpm = creatorProfile.ec_video_gpm.value.minimal_format
-                        }else{
+                        } else {
                             VideoGpm = creatorProfile.video_gpm_range.value
                         }
                         data.VideoGpm = VideoGpm
@@ -1059,8 +1061,7 @@ async function handleInviteResult(inviteResult, creator, invitationId, oecSeller
                 // return creatorList;
             }
         }
-    }
-    else if (inviteResult && inviteResult.code === 16024021) {
+    } else if (inviteResult && inviteResult.code === 16024021) {
         sendToPopup("targetInvitation", `邀请达人 ${creator.handle.value} 失败：邀请中创建者的数量超过了关注者的限制`, true);
     }
     // 其他错误情况
@@ -1138,10 +1139,7 @@ async function targetInvitation(request) {
 
     try {
         // 获取店铺信息
-        const tabs = await new Promise(resolve => {
-            chrome.tabs.query({url: ["*://*.tiktokshopglobalselling.com/*"]}, resolve);
-        });
-
+        const tabs = await getTabsByDomains(TARGET_DOMAINS);
         if (tabs.length === 0) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
@@ -1357,10 +1355,7 @@ async function creatorsCollect(request) {
 
     try {
         // 获取店铺信息
-        const tabs = await new Promise(resolve => {
-            chrome.tabs.query({url: ["*://*.tiktokshopglobalselling.com/*"]}, resolve);
-        });
-
+        const tabs = await getTabsByDomains(TARGET_DOMAINS);
         if (tabs.length === 0) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
@@ -1433,7 +1428,7 @@ async function creatorsCollect(request) {
                         if (detailResult && detailResult.success) {
                             let VideoGmvRate = 0
                             let LiveGmvRate = 0
-                            if (creatorList[j].med_gmv_revenue.value){
+                            if (creatorList[j].med_gmv_revenue.value) {
                                 if (creatorList[j].med_gmv_revenue.value.value !== '' && creatorList[j].med_gmv_revenue.value.value !== '0') {
                                     if (creatorList[j].video_gmv.value.value !== '' && creatorList[j].video_gmv.value.value !== '0') {
                                         VideoGmvRate = parseFloat(creatorList[j].video_gmv.value.value) / parseFloat(creatorList[j].med_gmv_revenue.value.value)
@@ -1729,7 +1724,7 @@ async function injectTaskOverlay(tabId, msgType) {
         await chrome.scripting.executeScript({
             target: {tabId: tabId},
             world: "ISOLATED", // 扩展隔离上下文，可访问chrome API
-            func: (tabId) => {
+            func: (tabId, msgType) => {
                 // 监听页面发送的停止任务消息
                 window.addEventListener('message', (event) => {
                     if (event.source === window && event.data.type === 'requestStopTask') {
@@ -1751,7 +1746,7 @@ async function injectTaskOverlay(tabId, msgType) {
                     }
                 });
             },
-            args: [tabId]
+            args: [tabId, msgType]
         });
 
         // 第二步：注入遮罩层DOM（运行在页面上下文）
