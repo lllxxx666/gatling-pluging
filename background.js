@@ -28,6 +28,15 @@ async function getAccountConfig() {
     }
 }
 
+async function getActiveTab() {
+    const platform = (await getAccountConfig()).platform;
+    const tabs = await getTabsByDomains(platform);
+    if (tabs.length === 0) {
+        return null;
+    }
+    return tabs[0];
+}
+
 // 新增状态跟踪变量
 let messageSendState = {
     successCount: 0,       // 成功发送计数
@@ -476,14 +485,12 @@ async function getProductList(request) {
 // 获取店铺信息
 async function getAccountInfo() {
     try {
-        const platform = (await getAccountConfig()).platform;
-        const tabs = await getTabsByDomains(platform);
-        if (tabs.length === 0) {
+        const tab = await getActiveTab();
+        if (!tab) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
             return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
         }
-        const tab = tabs[0];
 
         let accountInfo;
         if (platform === 0) {
@@ -1170,33 +1177,22 @@ async function targetInvitation(request) {
     }
 
     try {
-        // 获取店铺信息
-        const tabs = await getTabsByDomains(TARGET_DOMAINS);
-        if (tabs.length === 0) {
+        // 获取 tab
+        const tab = await getActiveTab();
+        if (!tab) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
             return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
         }
-        const tab = tabs[0];
 
-        // 获取店铺信息
-        const accountInfo = await new Promise(resolve => {
-            chrome.tabs.sendMessage(tab.id, {type: "getAccountInfo"}, (response) => {
-                if (response && response.success && response.data.code === 0) {
-                    resolve(response.data);
-                } else {
-                    resolve(null);
-                }
-            });
-        });
-
-        if (!accountInfo) {
+        // 获取账户信息
+        const accountResult = await getAccountInfo();
+        if (!accountResult.success) {
             console.error("获取店铺信息失败");
             resetSendState();
-            return {success: false, error: '获取店铺信息失败'};
+            return {success: false, error: accountResult.error};
         }
-
-        console.log("获取店铺信息成功:", accountInfo)
+        const accountInfo = accountResult.data;
         const oecSellerId = accountInfo.binding_seller_id
 
         let invitationId = null //分组id
