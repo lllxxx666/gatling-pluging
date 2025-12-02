@@ -79,8 +79,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             });
             return true; // 保持通道开放以支持异步响应
 
-        case 'getAccountInfo'://获取账号信息
-            handleGetAccountInfo().then((response) => {
+        case 'getShopInfo'://获取店铺信息
+            handleGetShopInfo().then((response) => {
                 sendResponse({success: true, data: response});
             }).catch(err => {
                 sendResponse({success: false, error: err.message});
@@ -155,10 +155,10 @@ async function handleGetCreatorList(data, oecSellerId) {
 }
 
 // 处理获取账户信息的核心逻辑
-async function handleGetAccountInfo() {
+async function handleGetShopInfo() {
     try {
         // 构造账户信息请求参数
-        const accountReq = {
+        const shopReq = {
             url: 'https://affiliate.tiktokshopglobalselling.com/api/v1/affiliate/account/info?account_type=1&avatar_param[format]=webp&avatar_param[height]=84&avatar_param[width]=84&aid=6556&app_name=i18n_ecom_alliance&shop_region=US',
             method: "GET",
             contentType: "application/json",
@@ -166,7 +166,7 @@ async function handleGetAccountInfo() {
         };
 
         // 发送请求并返回结果
-        return await goFetchHandle(accountReq);
+        return await goFetchHandle(shopReq);
 
     } catch (error) {
         console.error('获取账户信息失败:', error);
@@ -314,7 +314,7 @@ async function handleInviteCreatorsToGroup(data, oecSellerId) {
     }
 }
 
-async function handleGetCreatorDetail(data,oecSellerId){
+async function handleGetCreatorDetail(data, oecSellerId) {
     console.log(`[aiCon.js] handleGetCreatorDetail 获取达人详情开始发送请求:`, data);
     try {
         // 构造达人详情请求参数

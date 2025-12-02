@@ -21,6 +21,19 @@ window.addEventListener('message', async (event) => {
     console.log(`[dev.js] 收到iframe消息:`, message);
 
     try {
+
+        if (message.type === 'setLocalStorage') {
+            await chrome.storage.local.set(message.data);
+            console.log('[dev.js] setLocalStorage 数据已存储到 chrome.storage.local');
+            // 可选：向 iframe 回复存储成功的消息
+            targetIframe.contentWindow.postMessage({
+                type: 'setLocalStorageResponse',
+                response: '数据已存储',
+                timestamp: Date.now()
+            }, event.origin);
+            return;
+        }
+
         // 转发消息到background.js
         const backgroundResponse = await chrome.runtime.sendMessage({
             type: message.type,

@@ -1,12 +1,31 @@
-const TARGET_DOMAINS = [
-    "*://*.tiktokshopglobalselling.com/*",
-    "*://*.tiktokshop.com/*" // 添加新的域名
-];
+async function getTabsByDomains(platform) {
+    let domains = [];
 
-async function getTabsByDomains(domains) {
+    // 根据平台类型确定要查询的域名
+    if (platform === 0) {
+        // 商家平台
+        domains = ["*://*.tiktokshopglobalselling.com/*"];
+    } else if (platform === 1) {
+        // 机构平台
+        domains = ["*://*.tiktokshop.com/*"];
+    }
+
     return await new Promise(resolve => {
         chrome.tabs.query({url: domains}, resolve);
     });
+}
+async function getAccountConfig() {
+    try {
+        const result = await chrome.storage.local.get(['accessToken', 'platform', 'accessCodes']);
+        return {
+            platform: result.platform,
+            accessToken: result.accessToken,
+            accessCodes: result.accessCodes
+        };
+    } catch (error) {
+        console.error("读取配置失败:", error);
+        return null;
+    }
 }
 
 // 新增状态跟踪变量
@@ -457,8 +476,8 @@ async function getProductList(request) {
 // 获取店铺信息
 async function getAccountInfo() {
     try {
-        // 获取店铺信息
-        const tabs = await getTabsByDomains(TARGET_DOMAINS);
+        const platform = (await getAccountConfig()).platform;
+        const tabs = await getTabsByDomains(platform);
         if (tabs.length === 0) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
@@ -466,21 +485,34 @@ async function getAccountInfo() {
         }
         const tab = tabs[0];
 
-        // 获取店铺信息
-        const accountInfo = await new Promise(resolve => {
-            chrome.tabs.sendMessage(tab.id, {type: "getAccountInfo"}, (response) => {
-                if (response && response.success && response.data.code === 0) {
-                    resolve(response.data);
-                } else {
-                    resolve(null);
-                }
+        let accountInfo;
+        if (platform === 0) {
+            // 获取店铺信息
+            accountInfo = await new Promise(resolve => {
+                chrome.tabs.sendMessage(tab.id, {type: "getShopInfo"}, (response) => {
+                    if (response && response.success && response.data.code === 0) {
+                        resolve(response.data);
+                    } else {
+                        resolve(null);
+                    }
+                });
             });
-        });
+
+        }else if (platform === 1) {
+            // 获取机构信息
+            const response =await fetch('https://api-partner-va.tiktokshop.com/api/v1/affiliate/partner/info?version=1&partner_type=1&user_language=en&aid=360019&app_name=i18n_ecom_alliance&device_id=0&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+%28Windows+NT+10.0%3B+Win64%3B+x64%29+AppleWebKit%2F537.36+%28KHTML%2C+like+Gecko%29+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai', {
+                method: "GET"
+            })
+            accountInfo = await response.json()
+        }
 
         if (!accountInfo) {
-            console.error("获取店铺信息失败");
             resetSendState();
-            return {success: false, error: '获取店铺信息失败'};
+            // 使用三元运算符根据平台类型返回不同的错误信息
+            const errorMessage = platform === 0 ? '获取店铺信息失败' :
+                platform === 1 ? '获取机构信息失败' :
+                    '获取店铺信息失败';
+            return {success: false, error: errorMessage};
         }
         return {success: true, data: accountInfo};
 
