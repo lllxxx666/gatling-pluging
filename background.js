@@ -246,6 +246,9 @@ async function sendMessage(request) {
 
         let creatorList = [] //达人列表
         let nextCreatorBatch = []//预获取达人
+        let benchmarkCreatorPageNo = 1 //店铺推广达人分页
+        let benchmarkShopMaxNum = isBenchmarkShop ? request.send_message.message_type.length : 0;//需要查询的最大店铺数量
+        let benchmarkShop = 0//店铺下标
 
         await injectTaskOverlay(tab.id, "stopSendMessage")
 
@@ -276,16 +279,52 @@ async function sendMessage(request) {
                     console.log(`使用预获取的达人批次，剩余数量: ${creatorList.length}`);
                     messageSendState.isPrefetching = false;
                 } else {
-                    const storedSearch = await getStoredSearchData(request.search_creator);
-                    messageSendState.currentPage = storedSearch.pagination?.page || 0;
+                    if (isBenchmarkShop && benchmarkShop < benchmarkShopMaxNum) {
+                        const message = request.send_message.message_type[benchmarkShop]
+                        const shopName = message.shopName
+                        const minGMV = message.minGMV
+                        sendToPopup("sendMessage", `开始获取对标店铺${shopName}的ID，请稍等`, true)
+                        const benchmarkShopId = await getBenchmarkShopId(shopName)
+                        if (!benchmarkShopId) {
+                            sendToPopup("sendMessage", `未找到店铺[${shopName}]的ID，跳过该店铺`, true)
+                            benchmarkShop++
+                            continue
+                        }
+                        sendToPopup("sendMessage", `获取对标店铺${shopName}的ID成功`, true)
+                        sendToPopup("sendMessage", `开始获取对标店铺${shopName}推广金额在${minGMV}以上的达人，请稍等`, true)
 
-                    // 计算需要获取的达人数量：固定9页(108个)或need_send_num，取较小值
-                    const needCount = Math.min(108, messageSendState.needSendNum);
-                    creatorList = await getCreatorList(tab.id, oecSellerId, needCount, "sendMessage")
-                    console.log(`需要获取的达人信息：`, creatorList)
-                    if (creatorList.success) {
-                        await removeTaskOverlay(tab.id)
-                        return creatorList
+                        try {
+                            const result = await getBenchmarkShopCreatorList(tab.id, oecSellerId, benchmarkShopId, minGMV, benchmarkCreatorPageNo, 50)
+                            if (result.allCreators.length === 0) {
+                                sendToPopup("sendMessage", `获取店铺[${shopName}]达人列表数量为0，跳过该店铺`, true)
+                                benchmarkShop++
+                                continue
+                            }
+                            creatorList = result.allCreators
+                            benchmarkCreatorPageNo = result.pageNo
+                            console.log(`获取对标达人数量：`, creatorList.length)
+                            console.log(`获取的达人信息：`, creatorList)
+                        } catch (error) {
+                            console.error("获取对标店铺达人列表失败:", error)
+                            sendToPopup("sendMessage", `获取店铺[${shopName}]达人列表失败，跳过该店铺`, true)
+                            // 可以选择跳过该店铺或终止任务
+                            benchmarkShop++
+                            continue
+                        }
+
+                    } else if (!isBenchmarkShop) {
+                        //非对标店铺
+                        const storedSearch = await getStoredSearchData(request.search_creator);
+                        messageSendState.currentPage = storedSearch.pagination?.page || 0;
+
+                        // 计算需要获取的达人数量：固定9页(108个)或need_send_num，取较小值
+                        const needCount = Math.min(108, messageSendState.needSendNum);
+                        creatorList = await getCreatorList(tab.id, oecSellerId, needCount, "sendMessage")
+                        console.log(`需要获取的达人信息：`, creatorList)
+                        if (creatorList.success) {
+                            await removeTaskOverlay(tab.id)
+                            return creatorList
+                        }
                     }
                 }
 
@@ -607,6 +646,166 @@ async function getCreatorList(tabId, oecSellerId, needCount, msgType) {
     return allCreators;
 }
 
+async function getBenchmarkShopId(shopName) {
+    try {
+        // 对店铺名称进行 URL 编码
+        console.log("getBenchmarkShopId  accessToken:", (await getAccountConfig()).accessToken)
+        const benchmarkShopResponse = await fetch(`https://api.dajia.pro/client/tk_user_contact/shop_info?shop_name=${shopName}&fuzzy=true`, {
+            method: "GET",
+            headers: {
+                'Authorization': `Bearer ${(await getAccountConfig()).accessToken}`,
+            }
+        });
+
+        if (!benchmarkShopResponse.ok) {
+            return null
+        }
+
+        let text = await benchmarkShopResponse.text();
+        const benchmarkShopData = await decryptAES(text);
+
+        // 更严格的返回值检查
+        if (benchmarkShopData.code === 200 &&
+            benchmarkShopData.data &&
+            benchmarkShopData.data.id) {
+            return benchmarkShopData.data.id;
+        }
+
+        // 如果数据格式不对，返回 null
+        console.error("店铺信息数据格式不正确:", benchmarkShopData);
+        return null;
+    } catch (error) {
+        console.error("获取对标店铺信息失败:", error);
+        // 发生异常时返回 null 而不是重新抛出错误，让调用方统一处理
+        return null;
+    }
+}
+
+async function getBenchmarkShopCreatorList(tabId, oecSellerId, shopId, minGMV, pageNo, pageSize) {
+    let allCreators = [];
+    let hasMoreData = true;
+    const minGMVNum = parseFloat(minGMV);
+    let consecutiveEmptyCount = 0; // 添加连续空数据计数器
+    const maxConsecutiveEmpty = 3; // 最大连续空数据次数
+
+    while (allCreators.length < pageSize && hasMoreData) {
+        if (messageSendState.stopRequested) {
+            console.log("收到停止请求，终止任务");
+            const successCount = messageSendState.successCount
+            resetSendState();
+            await removeTaskOverlay(tabId)
+            return {
+                success: true,
+                data: {
+                    work_status: false,
+                    msg_type: 'info',
+                    time: getFormattedDate(),
+                    text: `任务已手动停止，已完成 ${successCount} 个私信`
+                }
+            };
+        }
+        try {
+            const creatorListResponse = await fetch(`https://api.dajia.pro/client/tk_user_contact/shop_creators?shop_id=${shopId}&page_no=${pageNo}&page_size=${pageSize}`, {
+                method: "GET",
+                headers: {
+                    'Authorization': `Bearer ${(await getAccountConfig()).accessToken}`,
+                },
+            })
+            if (!creatorListResponse.ok) {
+                console.error("获取店铺推广粉丝失败");
+                hasMoreData = false;
+                break;
+            }
+
+            const text = await creatorListResponse.text();
+            const creatorListData = await decryptAES(text);
+            console.log('解密后的对标店铺达人数据:', creatorListData)
+            if (creatorListData.code === 200 && creatorListData.data.list && creatorListData.data.list.length > 0) {
+                // 根据minGMV筛选达人
+                const filteredCreators = creatorListData.data.list.filter(creator => {
+                    const revenue = parseRevenue(creator.revenue);
+                    return revenue >= minGMVNum;
+                });
+                console.log('筛选后的对标店铺达人数据:', filteredCreators.length)
+
+                // 重置连续空数据计数器
+                if (filteredCreators.length === 0) {
+                    consecutiveEmptyCount++;
+                    console.log(`第${consecutiveEmptyCount}次获取到0个符合条件的达人`);
+
+                    // 如果连续3次都获取到0个达人，则直接结束
+                    if (consecutiveEmptyCount >= maxConsecutiveEmpty) {
+                        console.log(`连续${maxConsecutiveEmpty}次获取到0个符合条件的达人，终止获取`);
+                        hasMoreData = false;
+                        break;
+                    }
+                } else {
+                    consecutiveEmptyCount = 0; // 重置计数器
+                }
+
+                for (const creator of filteredCreators) {
+                    try {
+                        const storedSearch = await getStoredSearchData({
+                            "query": creator.nickname,
+                            "query_type": 1,
+                            "filter_params": {},
+                            "algorithm": 1
+                        });
+                        messageSendState.currentPage = storedSearch.pagination?.page || 0;
+                        const detailedCreatorList = await getCreatorList(tabId, oecSellerId, 12);
+                        chrome.storage.local.remove('creatorSearchData');
+
+                        for (let j = 0; j < detailedCreatorList.length; j++) {
+                            const targetName = creator.nickname || creator.handle;
+                            if (targetName && (
+                                detailedCreatorList[j].handle?.value === targetName ||
+                                detailedCreatorList[j].nickname?.value === targetName
+                            )) {
+                                console.log('找到匹配的达人：', detailedCreatorList[j]);
+                                allCreators.push(detailedCreatorList[j]);
+                                break;
+                            }
+                        }
+                    } catch (error) {
+                        console.error("处理单个达人数据失败:", error);
+                    }
+                }
+                console.log('获取的标签页数据:', allCreators.length)
+                pageNo++;
+            } else {
+                hasMoreData = false;
+            }
+
+        } catch (error) {
+            console.error("查找达人并过滤失败:", error);
+            throw error;
+        }
+    }
+    return {allCreators, pageNo};
+}
+
+
+// 解析收入字符串，处理"万"单位和其他格式
+function parseRevenue(revenueStr) {
+    if (!revenueStr) return 0;
+
+    // 去除美元符号
+    let valueStr = revenueStr.replace('$', '');
+
+    // 处理"万"单位
+    if (valueStr.includes('万')) {
+        const numberPart = valueStr.replace('万', '');
+        const number = parseFloat(numberPart);
+        return isNaN(number) ? 0 : number * 10000;
+    }
+
+    // 处理千位分隔符
+    valueStr = valueStr.replace(/,/g, '');
+
+    // 直接转换为数字
+    const number = parseFloat(valueStr);
+    return isNaN(number) ? 0 : number;
+}
 
 async function getCreatorDetail(tabId, creatorId, oecSellerId) {
     try {
@@ -1410,34 +1609,31 @@ async function creatorsCollect(request) {
     let creatorDetails = []; // 存储达人详情
 
     try {
-        // 获取店铺信息
-        const tabs = await getTabsByDomains(TARGET_DOMAINS);
-        if (tabs.length === 0) {
+        // 获取 tab
+        const tab = await getActiveTab();
+        if (!tab) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
             return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
         }
-        const tab = tabs[0];
 
-        // 获取店铺信息
-        const accountInfo = await new Promise(resolve => {
-            chrome.tabs.sendMessage(tab.id, {type: "getAccountInfo"}, (response) => {
-                if (response && response.success && response.data.code === 0) {
-                    resolve(response.data);
-                } else {
-                    resolve(null);
-                }
-            });
-        });
-
-        if (!accountInfo) {
+        // 获取账户信息
+        const accountResult = await getAccountInfo();
+        if (!accountResult.success) {
             console.error("获取店铺信息失败");
             resetSendState();
-            return {success: false, error: '获取店铺信息失败'};
+            return {success: false, error: accountResult.error};
+        }
+        const accountInfo = accountResult.data;
+        const oecSellerId = accountInfo.binding_seller_id ||
+            accountInfo?.partner_biz_role_info?.market_list?.[0]?.type_list?.[0]?.partner_id ||
+            null;
+        if (!oecSellerId) {
+            console.error("无法获取有效的店铺ID");
+            resetSendState();
+            return {success: false, error: "无法获取有效的店铺ID"};
         }
 
-        console.log("获取店铺信息成功:", accountInfo)
-        const oecSellerId = accountInfo.binding_seller_id
         totalProcessed = request.length;
 
         // 循环处理达人列表
@@ -1477,7 +1673,7 @@ async function creatorsCollect(request) {
                 chrome.storage.local.remove('creatorSearchData');
                 let found = false;
                 for (let j = 0; j < creatorList.length; j++) {
-                    if (creatorList[j].handle.value === creatorName) {
+                    if (creatorList[j].handle?.value === creatorName || creatorList[j].nickname?.value === creatorName) {
                         // 获取达人详情
                         const detailResult = await getCreatorDetail(tab.id, creatorList[j].creator_oecuid.value, oecSellerId);
                         console.log(`获取达人 ${creatorName} 详情成功:`, detailResult);
