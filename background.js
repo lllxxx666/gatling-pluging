@@ -249,6 +249,8 @@ async function sendMessage(request) {
         let benchmarkCreatorPageNo = 1 //店铺推广达人分页
         let benchmarkShopMaxNum = isBenchmarkShop ? request.send_message.message_type.length : 0;//需要查询的最大店铺数量
         let benchmarkShop = 0//店铺下标
+        let benchmarkShopId;//对标店铺id
+        let minGMV;
 
         await injectTaskOverlay(tab.id, "stopSendMessage")
 
@@ -280,11 +282,12 @@ async function sendMessage(request) {
                     messageSendState.isPrefetching = false;
                 } else {
                     if (isBenchmarkShop && benchmarkShop < benchmarkShopMaxNum) {
+                        messageSendState.isPrefetching = false;
                         const message = request.send_message.message_type[benchmarkShop]
                         const shopName = message.shopName
-                        const minGMV = message.minGMV
+                        minGMV = message.minGMV
                         sendToPopup("sendMessage", `开始获取对标店铺${shopName}的ID，请稍等`, true)
-                        const benchmarkShopId = await getBenchmarkShopId(shopName)
+                        benchmarkShopId = await getBenchmarkShopId(shopName)
                         if (!benchmarkShopId) {
                             sendToPopup("sendMessage", `未找到店铺[${shopName}]的ID，跳过该店铺`, true)
                             benchmarkShop++
@@ -342,10 +345,20 @@ async function sendMessage(request) {
             sendToPopup("sendMessage", `开始私信达人${creator.handle.value}`, true)
 
             if (!messageSendState.isPrefetching) {
-                const needCount = Math.min(108, messageSendState.needSendNum);
-                prefetchNextCreatorBatch(tab.id, oecSellerId, needCount, "sendMessage").then(result => {
-                    nextCreatorBatch = result;
-                });
+                if (isBenchmarkShop) {
+                    getBenchmarkShopCreatorList(tab.id, oecSellerId, benchmarkShopId, minGMV, benchmarkCreatorPageNo, 50).then(result => {
+                        if (result.allCreators.length === 0) {
+                            benchmarkShop++
+                            benchmarkCreatorPageNo = 1
+                        }
+                        nextCreatorBatch = result.allCreators;
+                    })
+                } else if (!isBenchmarkShop) {
+                    const needCount = Math.min(108, messageSendState.needSendNum);
+                    prefetchNextCreatorBatch(tab.id, oecSellerId, needCount, "sendMessage").then(result => {
+                        nextCreatorBatch = result;
+                    });
+                }
             }
 
             const currentUrl = new URL(tab.url).origin;
@@ -682,6 +695,10 @@ async function getBenchmarkShopId(shopName) {
 }
 
 async function getBenchmarkShopCreatorList(tabId, oecSellerId, shopId, minGMV, pageNo, pageSize) {
+    if (messageSendState.isPrefetching) return;
+    if (pageNo !== 1) {
+        messageSendState.isPrefetching = true;
+    }
     let allCreators = [];
     let hasMoreData = true;
     const minGMVNum = parseFloat(minGMV);
