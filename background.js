@@ -1,12 +1,41 @@
-const TARGET_DOMAINS = [
-    "*://*.tiktokshopglobalselling.com/*",
-    "*://*.tiktokshop.com/*" // 添加新的域名
-];
+async function getTabsByDomains(platform) {
+    let domains = [];
 
-async function getTabsByDomains(domains) {
+    // 根据平台类型确定要查询的域名
+    if (platform === 0) {
+        // 商家平台
+        domains = ["*://*.tiktokshopglobalselling.com/*"];
+    } else if (platform === 1) {
+        // 机构平台
+        domains = ["*://*.tiktokshop.com/*"];
+    }
+
     return await new Promise(resolve => {
         chrome.tabs.query({url: domains}, resolve);
     });
+}
+
+async function getAccountConfig() {
+    try {
+        const result = await chrome.storage.local.get(['accessToken', 'platform', 'accessCodes']);
+        return {
+            platform: result.platform,
+            accessToken: result.accessToken,
+            accessCodes: result.accessCodes
+        };
+    } catch (error) {
+        console.error("读取配置失败:", error);
+        return null;
+    }
+}
+
+async function getActiveTab() {
+    const platform = (await getAccountConfig()).platform;
+    const tabs = await getTabsByDomains(platform);
+    if (tabs.length === 0) {
+        return null;
+    }
+    return tabs[0];
 }
 
 // 新增状态跟踪变量
@@ -190,34 +219,30 @@ async function sendMessage(request) {
     }
 
     try {
-        // 获取店铺信息
-        const tabs = await getTabsByDomains(TARGET_DOMAINS);
-        if (tabs.length === 0) {
+        // 获取 tab
+        const tab = await getActiveTab();
+        if (!tab) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
             return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
         }
-        const tab = tabs[0];
 
-        // 获取店铺信息
-        const accountInfo = await new Promise(resolve => {
-            chrome.tabs.sendMessage(tab.id, {type: "getAccountInfo"}, (response) => {
-                if (response && response.success && response.data.code === 0) {
-                    resolve(response.data);
-                } else {
-                    resolve(null);
-                }
-            });
-        });
-
-        if (!accountInfo) {
+        // 获取账户信息
+        const accountResult = await getAccountInfo();
+        if (!accountResult.success) {
             console.error("获取店铺信息失败");
             resetSendState();
-            return {success: false, error: '获取店铺信息失败，请刷新tiktok页面'};
+            return {success: false, error: accountResult.error};
         }
-
-        console.log("获取店铺信息成功:", accountInfo)
-        const oecSellerId = accountInfo.binding_seller_id
+        const accountInfo = accountResult.data.data;
+        const oecSellerId = accountInfo.binding_seller_id ||
+            accountInfo?.partner_biz_role_info?.market_list?.[0]?.type_list?.[0]?.partner_id ||
+            null;
+        if (!oecSellerId) {
+            console.error("无法获取有效的店铺ID");
+            resetSendState();
+            return {success: false, error: "无法获取有效的店铺ID"};
+        }
 
         let creatorList = [] //达人列表
         let nextCreatorBatch = []//预获取达人
@@ -265,13 +290,11 @@ async function sendMessage(request) {
                 }
 
                 sendToPopup("sendMessage", `获取到${creatorList.length}个达人`, true)
-                sendToPopup("sendMessage", `开始去除邀约过的达人`, true)
+                sendToPopup("sendMessage", `开始去除私信过的达人`, true)
 
                 //通过api过滤重复达人
-                //TODO 需要改成查私信的api
-                // creatorList = await filterCreators(creatorList, oecSellerId, request.send_message.filter_day, 1, request.account_token)
-                // console.log(`获取到${creatorList.length}个达人`)
-                // sendToPopup("sendMessage", `去重后剩余${creatorList.length}个达人`, true)
+                creatorList = await filterCreators(creatorList, oecSellerId, request, "cooling_filter")
+                sendToPopup("sendMessage", `去重后剩余${creatorList.length}个达人`, true)
             }
 
             // 从达人列表中取出一个达人进行邀请
@@ -286,10 +309,18 @@ async function sendMessage(request) {
                 });
             }
 
-            // 构造URL并打开新窗口
-            const tabUrl = `https://affiliate.tiktokshopglobalselling.com/seller/im?shop_id=` +
-                oecSellerId +
-                `&creator_id=` + creatorId;
+            const currentUrl = new URL(tab.url).origin;
+            let tabUrl;
+            console.log(`当前页面URL: ${currentUrl}`)
+            switch (currentUrl) {
+                case "https://affiliate.tiktokshopglobalselling.com":
+                    tabUrl = currentUrl + "/seller/im?shop_id=" + oecSellerId + "&creator_id=" + creatorId;
+                    break;
+                case "https://partner.us.tiktokshop.com":
+                    tabUrl = currentUrl + "/partner/im?shop_id=" + oecSellerId + "&creator_id=" + creatorId;
+                    break;
+            }
+
             console.log(`打开新窗口，处理达人: ${creatorId}，URL: ${tabUrl}`);
 
             // 打开新标签页
@@ -457,30 +488,47 @@ async function getProductList(request) {
 // 获取店铺信息
 async function getAccountInfo() {
     try {
-        // 获取店铺信息
-        const tabs = await getTabsByDomains(TARGET_DOMAINS);
-        if (tabs.length === 0) {
+        const tab = await getActiveTab();
+        if (!tab) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
             return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
         }
-        const tab = tabs[0];
 
-        // 获取店铺信息
-        const accountInfo = await new Promise(resolve => {
-            chrome.tabs.sendMessage(tab.id, {type: "getAccountInfo"}, (response) => {
-                if (response && response.success && response.data.code === 0) {
-                    resolve(response.data);
-                } else {
-                    resolve(null);
-                }
+        let accountInfo;
+        const platform = (await getAccountConfig()).platform;
+        if (platform === 0) {
+            // 获取店铺信息
+            accountInfo = await new Promise(resolve => {
+                chrome.tabs.sendMessage(tab.id, {type: "getShopInfo"}, (response) => {
+                    if (response && response.success && response.data.code === 0) {
+                        resolve(response.data);
+                    } else {
+                        resolve(null);
+                    }
+                });
             });
-        });
+
+        } else if (platform === 1) {
+            // 获取机构信息
+            const response = await fetch('https://api-partner-va.tiktokshop.com/api/v1/affiliate/partner/info?version=1&partner_type=1&user_language=en&aid=360019&app_name=i18n_ecom_alliance&device_id=0&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+%28Windows+NT+10.0%3B+Win64%3B+x64%29+AppleWebKit%2F537.36+%28KHTML%2C+like+Gecko%29+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai', {
+                method: "GET"
+            })
+            accountInfo = await response.json()
+        } else {
+            const response = await fetch('https://api-partner-va.tiktokshop.com/api/v1/affiliate/partner/info?version=1&partner_type=1&user_language=en&aid=360019&app_name=i18n_ecom_alliance&device_id=0&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+%28Windows+NT+10.0%3B+Win64%3B+x64%29+AppleWebKit%2F537.36+%28KHTML%2C+like+Gecko%29+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai', {
+                method: "GET"
+            })
+            accountInfo = await response.json()
+        }
 
         if (!accountInfo) {
-            console.error("获取店铺信息失败");
             resetSendState();
-            return {success: false, error: '获取店铺信息失败'};
+            // 使用三元运算符根据平台类型返回不同的错误信息
+            const errorMessage = platform === 0 ? '获取店铺信息失败' :
+                platform === 1 ? '获取机构信息失败' :
+                    '获取店铺信息失败';
+            return {success: false, error: errorMessage};
         }
         return {success: true, data: accountInfo};
 
@@ -766,21 +814,40 @@ async function prefetchNextCreatorBatch(tabId, oecSellerId, needCount, msgType) 
 }
 
 //过滤达人
-async function filterCreators(creatorList, shopId, request) {
+async function filterCreators(creatorList, shopId, request, filterType) {
     const storedSearch = await getStoredSearchData();
-    const data = {
-        ...storedSearch,
-        "invitation_filter": {
-            "creators": creatorList.map(item => item.creator_oecuid.value),
-            "products": request.invitation_group.product_list.map(product => product.product_id),
-            "shop_id": shopId,
-            "interval": request.send_message.filter_day
-        }
+    let data = {};
+    let url = 'https://jtldev.ainop.live';
+    switch (filterType) {
+        case 'invitation_filter'://邀约过滤
+            data = {
+                ...storedSearch,
+                "invitation_filter": {
+                    "creators": creatorList.map(item => item.creator_oecuid.value),
+                    "products": request.invitation_group.product_list.map(product => product.product_id),
+                    "shop_id": shopId,
+                    "interval": request.send_message.filter_day
+                }
+            }
+            url += '/client/tk_creator/filter_uninvited';
+            break;
+        case 'cooling_filter'://私信过滤
+            data = {
+                ...storedSearch,
+                "cooling_filter": {
+                    "creator_id": creatorList.map(item => item.creator_oecuid.value),
+                    "shop_id": shopId,
+                    "interval": request.send_message.filter_day
+                }
+            }
+            url += '/client/tk_creator/filter_cooled';
+            break;
     }
+
 
     try {
         // 将达人列表发送给自己服务器aip接口，获得去重后的达人列表
-        const response = await fetch('https://jtldev.ainop.live/client/tk_creator/filter_uninvited', {
+        const response = await fetch(url, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1138,33 +1205,22 @@ async function targetInvitation(request) {
     }
 
     try {
-        // 获取店铺信息
-        const tabs = await getTabsByDomains(TARGET_DOMAINS);
-        if (tabs.length === 0) {
+        // 获取 tab
+        const tab = await getActiveTab();
+        if (!tab) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
             return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
         }
-        const tab = tabs[0];
 
-        // 获取店铺信息
-        const accountInfo = await new Promise(resolve => {
-            chrome.tabs.sendMessage(tab.id, {type: "getAccountInfo"}, (response) => {
-                if (response && response.success && response.data.code === 0) {
-                    resolve(response.data);
-                } else {
-                    resolve(null);
-                }
-            });
-        });
-
-        if (!accountInfo) {
+        // 获取账户信息
+        const accountResult = await getAccountInfo();
+        if (!accountResult.success) {
             console.error("获取店铺信息失败");
             resetSendState();
-            return {success: false, error: '获取店铺信息失败'};
+            return {success: false, error: accountResult.error};
         }
-
-        console.log("获取店铺信息成功:", accountInfo)
+        const accountInfo = accountResult.data.data;
         const oecSellerId = accountInfo.binding_seller_id
 
         let invitationId = null //分组id
@@ -1214,7 +1270,7 @@ async function targetInvitation(request) {
                 sendToPopup("targetInvitation", `开始去除邀约过的达人`, true)
 
                 //通过api过滤重复达人
-                creatorList = await filterCreators(creatorList, oecSellerId, request)
+                creatorList = await filterCreators(creatorList, oecSellerId, request,"invitation_filter")
                 sendToPopup("targetInvitation", `去重后剩余${creatorList.length}个达人`, true)
             }
 

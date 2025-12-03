@@ -148,9 +148,17 @@ function getCookies() {
     }, '*');
 }
 
-function getLocalStorage() {
+function setLocalStorage() {
+    const data = {
+        "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJJRCI6NzAsIlBsYXRmb3JtIjoxLCJpc3MiOiJnby1hY2NvdW50LXNob3AtcmVwbHktY2xpZW50IiwibmJmIjoxNzY0NjYzMDU0fQ.yp7LGVrKO5sClyLX1qisVl5hv9KsHu99qTwounazH4M",
+        "accessCodes": [
+            "Institution"
+        ],
+        "isLockScreen": false,
+        "platform": 1
+    }
     window.parent.postMessage({
-        type: 'getLocalStorage', data: null, timestamp: Date.now(), origin: window.location.href
+        type: 'setLocalStorage', data: data, timestamp: Date.now(), origin: window.location.href
     }, '*');
 }
 
