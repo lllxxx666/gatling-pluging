@@ -139,12 +139,31 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 // 处理获取达人列表的核心逻辑（基于事件通信的请求方式）
 async function handleGetCreatorList(data, oecSellerId) {
     try {
+        // 获取当前页面URL
+        const currentUrl = window.location.origin;
+        let url;
+        let referrer;
+        switch (currentUrl) {
+            case 'https://affiliate.tiktokshopglobalselling.com':
+                url = currentUrl + `/api/v1/oec/affiliate/creator/marketplace/find?user_language=zh-CN&aid=6556&app_name=i18n_ecom_alliance&device_id=0&fp=verify_mhvl527s_YTEQcsG3_wVuR_4vvD_AZsL_4IUXSLSXWpJR&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+(Windows+NT+10.0%3B+Win64%3B+x64)+AppleWebKit%2F537.36+(KHTML,+like+Gecko)+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai&oec_seller_id=${oecSellerId}&shop_region=US`
+                referrer = currentUrl + `/connection/creator?shop_region=US`
+                break;
+
+            case 'https://partner.us.tiktokshop.com':
+                url = currentUrl + `/api/v1/oec/affiliate/creator/marketplace/4partner/find?user_language=zh-CN&partner_id=${oecSellerId}&aid=359713&app_name=i18n_ecom_alliance&device_id=0&fp=verify_mhvl527s_YTEQcsG3_wVuR_4vvD_AZsL_4IUXSLSXWpJR&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+(Windows+NT+10.0%3B+Win64%3B+x64)+AppleWebKit%2F537.36+(KHTML,+like+Gecko)+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai`
+                referrer = currentUrl + `/affiliate-cmp/creator?market=100`
+                break;
+
+            default:
+                throw new Error('不支持的平台域名');
+        }
+
         const creatorReq = {
-            url: `https://affiliate.tiktokshopglobalselling.com/api/v1/oec/affiliate/creator/marketplace/find?user_language=zh-CN&aid=6556&app_name=i18n_ecom_alliance&device_id=0&fp=verify_mhvl527s_YTEQcsG3_wVuR_4vvD_AZsL_4IUXSLSXWpJR&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+(Windows+NT+10.0%3B+Win64%3B+x64)+AppleWebKit%2F537.36+(KHTML,+like+Gecko)+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai&oec_seller_id=${oecSellerId}&shop_region=US`,
+            url: url,
             bodyData: JSON.stringify(data),
             method: "POST",
             contentType: "application/json",
-            referrer: 'https://affiliate.tiktokshopglobalselling.com/connection/creator?shop_region=US',
+            referrer: referrer,
         };
         return goFetchHandle(creatorReq)
 
