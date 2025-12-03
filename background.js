@@ -293,10 +293,8 @@ async function sendMessage(request) {
                 sendToPopup("sendMessage", `开始去除私信过的达人`, true)
 
                 //通过api过滤重复达人
-                //TODO 需要改成查私信的api
-                // creatorList = await filterCreators(creatorList, oecSellerId, request.send_message.filter_day, 1, request.account_token)
-                // console.log(`获取到${creatorList.length}个达人`)
-                // sendToPopup("sendMessage", `去重后剩余${creatorList.length}个达人`, true)
+                creatorList = await filterCreators(creatorList, oecSellerId, request, "cooling_filter")
+                sendToPopup("sendMessage", `去重后剩余${creatorList.length}个达人`, true)
             }
 
             // 从达人列表中取出一个达人进行邀请
@@ -816,21 +814,40 @@ async function prefetchNextCreatorBatch(tabId, oecSellerId, needCount, msgType) 
 }
 
 //过滤达人
-async function filterCreators(creatorList, shopId, request) {
+async function filterCreators(creatorList, shopId, request, filterType) {
     const storedSearch = await getStoredSearchData();
-    const data = {
-        ...storedSearch,
-        "invitation_filter": {
-            "creators": creatorList.map(item => item.creator_oecuid.value),
-            "products": request.invitation_group.product_list.map(product => product.product_id),
-            "shop_id": shopId,
-            "interval": request.send_message.filter_day
-        }
+    let data = {};
+    let url = 'https://jtldev.ainop.live';
+    switch (filterType) {
+        case 'invitation_filter'://邀约过滤
+            data = {
+                ...storedSearch,
+                "invitation_filter": {
+                    "creators": creatorList.map(item => item.creator_oecuid.value),
+                    "products": request.invitation_group.product_list.map(product => product.product_id),
+                    "shop_id": shopId,
+                    "interval": request.send_message.filter_day
+                }
+            }
+            url += '/client/tk_creator/filter_uninvited';
+            break;
+        case 'cooling_filter'://私信过滤
+            data = {
+                ...storedSearch,
+                "cooling_filter": {
+                    "creator_id": creatorList.map(item => item.creator_oecuid.value),
+                    "shop_id": shopId,
+                    "interval": request.send_message.filter_day
+                }
+            }
+            url += '/client/tk_creator/filter_cooled';
+            break;
     }
+
 
     try {
         // 将达人列表发送给自己服务器aip接口，获得去重后的达人列表
-        const response = await fetch('https://jtldev.ainop.live/client/tk_creator/filter_uninvited', {
+        const response = await fetch(url, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1253,7 +1270,7 @@ async function targetInvitation(request) {
                 sendToPopup("targetInvitation", `开始去除邀约过的达人`, true)
 
                 //通过api过滤重复达人
-                creatorList = await filterCreators(creatorList, oecSellerId, request)
+                creatorList = await filterCreators(creatorList, oecSellerId, request,"invitation_filter")
                 sendToPopup("targetInvitation", `去重后剩余${creatorList.length}个达人`, true)
             }
 
