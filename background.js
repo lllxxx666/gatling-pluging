@@ -234,7 +234,7 @@ async function sendMessage(request) {
             resetSendState();
             return {success: false, error: accountResult.error};
         }
-        const accountInfo = accountResult.data.data;
+        const accountInfo = accountResult.data;
         const oecSellerId = accountInfo.binding_seller_id ||
             accountInfo?.partner_biz_role_info?.market_list?.[0]?.type_list?.[0]?.partner_id ||
             null;
@@ -370,7 +370,7 @@ async function sendMessage(request) {
                                         method: 'POST',
                                         headers: {
                                             'Content-Type': 'application/json',
-                                            'Authorization': `Bearer ${request.account_token}`, // 使用传入的账户令牌进行认证
+                                            'Authorization': `Bearer ${(await getAccountConfig()).accessToken}`, // 使用传入的账户令牌进行认证
                                             'x-client-type': 'web'
                                         },
                                         body: JSON.stringify(data)
@@ -514,12 +514,14 @@ async function getAccountInfo() {
             const response = await fetch('https://api-partner-va.tiktokshop.com/api/v1/affiliate/partner/info?version=1&partner_type=1&user_language=en&aid=360019&app_name=i18n_ecom_alliance&device_id=0&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+%28Windows+NT+10.0%3B+Win64%3B+x64%29+AppleWebKit%2F537.36+%28KHTML%2C+like+Gecko%29+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai', {
                 method: "GET"
             })
-            accountInfo = await response.json()
+            const accountResponse = await response.json()
+            accountInfo = accountResponse.data
         } else {
             const response = await fetch('https://api-partner-va.tiktokshop.com/api/v1/affiliate/partner/info?version=1&partner_type=1&user_language=en&aid=360019&app_name=i18n_ecom_alliance&device_id=0&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+%28Windows+NT+10.0%3B+Win64%3B+x64%29+AppleWebKit%2F537.36+%28KHTML%2C+like+Gecko%29+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai', {
                 method: "GET"
             })
-            accountInfo = await response.json()
+            const accountResponse = await response.json()
+            accountInfo = accountResponse.data
         }
 
         if (!accountInfo) {
@@ -851,7 +853,7 @@ async function filterCreators(creatorList, shopId, request, filterType) {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${request.account_token}`, // 使用传入的账户令牌进行认证
+                'Authorization': `Bearer ${(await getAccountConfig()).accessToken}`, // 使用传入的账户令牌进行认证
                 'x-client-type': 'web'
             },
             body: JSON.stringify(data)
@@ -865,8 +867,7 @@ async function filterCreators(creatorList, shopId, request, filterType) {
         const text = await response.text();
 
         try {
-            const key = 'BNuiM8RnI9CPlX0k';
-            const decryptedData = await decryptAES(text, key);
+            const decryptedData = await decryptAES(text);
             if (decryptedData !== text && decryptedData.code === 200 &&
                 decryptedData.data && Array.isArray(decryptedData.data.filtered)) {
                 const filteredCreators = creatorList.filter(creator =>
@@ -1041,7 +1042,7 @@ async function saveGroupInfoToServer(invitationId, oecSellerId, request) {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${request.account_token}`, // 使用传入的账户令牌进行认证
+                'Authorization': `Bearer ${(await getAccountConfig()).accessToken}`, // 使用传入的账户令牌进行认证
                 'x-client-type': 'web'
             },
             body: JSON.stringify(data)
@@ -1097,7 +1098,7 @@ async function handleInviteResult(inviteResult, creator, invitationId, oecSeller
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${request.account_token}`, // 使用传入的账户令牌进行认证
+                    'Authorization': `Bearer ${(await getAccountConfig()).accessToken}`, // 使用传入的账户令牌进行认证
                     'x-client-type': 'web'
                 },
                 body: JSON.stringify(data)
@@ -1110,8 +1111,7 @@ async function handleInviteResult(inviteResult, creator, invitationId, oecSeller
             const text = await response.text();
 
             try {
-                const key = 'BNuiM8RnI9CPlX0k';
-                const decryptedData = await decryptAES(text, key);
+                const decryptedData = await decryptAES(text);
                 console.log('解密后的数据:', decryptedData)
                 // if (decryptedData !== text && decryptedData.code === 200 &&
                 //     decryptedData.data && Array.isArray(decryptedData.data.filtered)) {
@@ -1220,7 +1220,7 @@ async function targetInvitation(request) {
             resetSendState();
             return {success: false, error: accountResult.error};
         }
-        const accountInfo = accountResult.data.data;
+        const accountInfo = accountResult.data;
         const oecSellerId = accountInfo.binding_seller_id
 
         let invitationId = null //分组id
@@ -1270,7 +1270,7 @@ async function targetInvitation(request) {
                 sendToPopup("targetInvitation", `开始去除邀约过的达人`, true)
 
                 //通过api过滤重复达人
-                creatorList = await filterCreators(creatorList, oecSellerId, request,"invitation_filter")
+                creatorList = await filterCreators(creatorList, oecSellerId, request, "invitation_filter")
                 sendToPopup("targetInvitation", `去重后剩余${creatorList.length}个达人`, true)
             }
 
@@ -1716,9 +1716,10 @@ chrome.action.onClicked.addListener((tab) => {
 });
 
 // 添加AES解密函数（适配Go后端加密方式）
-const decryptAES = async (encryptedText, key) => {
+const decryptAES = async (encryptedText) => {
     try {
         // 将Base64编码的密文转换为字节数组
+        const key = 'BNuiM8RnI9CPlX0k';
         const encryptedData = Uint8Array.from(atob(encryptedText), c => c.charCodeAt(0));
 
         // 导入密钥
