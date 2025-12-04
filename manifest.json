@@ -21,7 +21,8 @@
         "*://*.tiktokglobalshop.com/seller/im*",
         "*://*.tokopedia.com/seller/im*",
         "*://*.tiktokshopglobalselling.com/connection/*",
-        "*://*.tiktokshopglobalselling.com/affiliate/*"
+        "*://*.tiktokshopglobalselling.com/affiliate/*",
+        "*://*.tiktokshop.com/*"
       ],
       "js": [
         "aiCon.js"
