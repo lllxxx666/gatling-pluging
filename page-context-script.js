@@ -228,7 +228,7 @@ window.SendGoodsCard = async function (message) {
     }
     await window.rpa.inputText(searchInput, message.content);
     await window.rpa.sleep(1000);
-    const searchIcon = document.getElementById("workbench-container").getElementsByClassName("arco-input-group-suffix")[0];
+    const searchIcon = document.querySelector("#workbench-container .arco-input-group-suffix svg");
     await window.rpa.clickButton(searchIcon);
     await window.rpa.sleep(2000);
     let sendButtons = document.querySelectorAll('#workbench-container [data-tid="m4b_button"]');
