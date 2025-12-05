@@ -102,81 +102,129 @@ async function updateSearchData(newSearchData) {
     });
 }
 
-async function executeScriptInTab(tabId, scriptParams) {
-    try {
-        console.log("执行脚本参数-params:", scriptParams);
+async function executeScriptInTab(tabId, creatorName, scriptParams) {
+    return new Promise(async (resolve, reject) => {
+        try {
+            console.log("执行脚本参数-params:", scriptParams);
 
-        // 确保参数可序列化
-        const serializableParams = JSON.parse(JSON.stringify(scriptParams));
+            // 设置超时机制
+            const timeout = setTimeout(() => {
+                chrome.runtime.onMessage.removeListener(listener);
+                sendToPopup("sendMessage", `达人私信页面加载超时，请检查网络环境`, false);
+                reject(new Error('页面加载超时'));
+            }, 300000);
 
-        // 注入代码到目标标签页
-        const results = await chrome.scripting.executeScript({
-            target: {tabId: tabId},
-            world: "MAIN",
-            func: (params, tabId) => {
-                // 这里的代码将在目标页面上下文中执行
-                const scriptElement = document.createElement("script");
-                scriptElement.setAttribute("block--1", "");
-                scriptElement.classList.add("jtl-custom-js");
-                scriptElement.textContent = `(function() {
-                    // 注入脚本参数
-                    const scriptParams = ${JSON.stringify(params)};
-                    console.log('脚本参数:', scriptParams);
-                 
-                    // 等待页面加载完成后执行发送消息操作
-                    setTimeout(async () => {
-                        try {
-                            const result = await window.sendMessageToCreator(scriptParams);
-                            console.log("消息发送结果:", result);
-                            // 使用 postMessage 与 content script 通信
-                            window.postMessage({
-                                type: 'MESSAGE_SEND_RESULT',
-                                data: { 
-                                    success: result, 
-                                    timestamp: Date.now(),
-                                    tabId: ${tabId}
+            // 监听来自页面的结果
+            const listener = (request, sender, sendResponse) => {
+                if (request.type === "messageSendResult" && sender.tab && sender.tab.id === tabId) {
+                    const data = request.data.data;
+                    sendToPopup("sendMessage", data.text, data.work_status);
+                    if (!data.success) {
+                        clearTimeout(timeout);
+                        chrome.runtime.onMessage.removeListener(listener);
+                        let success = false
+                        if (data.work_status) {
+                            success = true
+                        }
+                        resolve({success: success, work_status: data.work_status, text: data.text});
+                    }
+                }
+            };
+
+            chrome.runtime.onMessage.addListener(listener);
+
+            // 确保参数可序列化
+            const serializableParams = JSON.parse(JSON.stringify(scriptParams));
+
+            // 注入代码到目标标签页
+            const results = await chrome.scripting.executeScript({
+                target: {tabId: tabId},
+                world: "MAIN",
+                func: (params, tabId, creatorName) => {
+                    // 这里的代码将在目标页面上下文中执行
+                    const scriptElement = document.createElement("script");
+                    scriptElement.setAttribute("block--1", "");
+                    scriptElement.classList.add("jtl-custom-js");
+                    scriptElement.textContent = `(function() {
+                        // 注入脚本参数
+                        const scriptParams = ${JSON.stringify(params)};
+                        console.log('脚本参数:', scriptParams);
+                     
+                        function waitForElements() {
+                            return new Promise((resolve, reject) => {
+                                let attempts = 0;
+                                const maxAttempts = 60; // 30秒超时 (60 * 500ms)
+                        
+                                function check() {
+                                    const listItems = document.querySelectorAll('[role=listitem]');
+                                    if (listItems.length > 0) {
+                                        console.log("私信页面加载成功:", listItems.length);
+                                        resolve(true);
+                                    } else if (attempts >= maxAttempts) {
+                                        console.log("私信页面加载失败:", attempts);
+                                        reject(new Error('私信页面加载失败 请检查网络环境'));
+                                    } else {
+                                        attempts++;
+                                        setTimeout(check, 500);
+                                    }
                                 }
-                            }, '*');
-                        } catch (error) {
-                            console.error("发送消息时出错:", error);
-                            // 错误情况也通过 postMessage 发送
+                        
+                                check();
+                            });
+                        }
+                     
+                        waitForElements().then(async () => {
+                            
+                            try {
+                                console.log("加载成功:开始发送私信");
+                                const result = await window.sendMessageToCreator(${tabId},${JSON.stringify(creatorName)},scriptParams);
+                                console.log("消息发送结果:", result);
+                                // 使用 postMessage 与 content script 通信
+                                window.postMessage({
+                                    type: 'MESSAGE_SEND_RESULT',
+                                    data: { 
+                                        data: result, 
+                                        timestamp: Date.now(),
+                                        tabId: ${tabId}
+                                    }
+                                }, '*');
+                            } catch (error) {
+                                console.error("发送消息时出错:", error);
+                                // 错误情况也通过 postMessage 发送
+                                window.postMessage({
+                                    type: 'MESSAGE_SEND_RESULT',
+                                    data: { 
+                                        data: false, 
+                                        error: error.message,
+                                        timestamp: Date.now(),
+                                        tabId: ${tabId}
+                                    }
+                                }, '*');
+                            }
+                        }).catch(error => {
+                            console.error("页面加载失败:", error);
+                            // 发送加载失败消息给background
                             window.postMessage({
                                 type: 'MESSAGE_SEND_RESULT',
                                 data: { 
-                                    success: false, 
+                                    data: false, 
                                     error: error.message,
                                     timestamp: Date.now(),
                                     tabId: ${tabId}
                                 }
                             }, '*');
-                        }
-                    }, 2000);
-                })();
-                `;
-                document.head.appendChild(scriptElement);
-            },
-            args: [serializableParams, tabId]
-        });
-        console.log(`成功向标签页 ${tabId} 注入代码`);
-        return results;
-    } catch (error) {
-        console.error(`向标签页 ${tabId} 注入代码失败:`, error);
-        throw error;
-    }
-}
-
-// 检查消息发送结果
-async function checkMessageSendResult() {
-    try {
-        return new Promise((resolve) => {
-            chrome.storage.local.get(['messageSendResult'], (result) => {
-                resolve(result.messageSendResult);
+                        });
+                    })();`;
+                    document.head.appendChild(scriptElement);
+                },
+                args: [serializableParams, tabId, creatorName]
             });
-        });
-    } catch (error) {
-        console.error(`检查消息发送结果失败:`, error);
-        return null;
-    }
+            console.log(`成功向标签页 ${tabId} 注入代码`);
+        } catch (error) {
+            console.error(`向标签页 ${tabId} 注入代码失败:`, error);
+            reject(error);
+        }
+    });
 }
 
 // 开始发送消息
@@ -369,7 +417,7 @@ async function sendMessage(request) {
                     tabUrl = currentUrl + "/seller/im?shop_id=" + oecSellerId + "&creator_id=" + creatorId;
                     break;
                 case "https://partner.us.tiktokshop.com":
-                    tabUrl = currentUrl + "/partner/im?shop_id=" + oecSellerId + "&creator_id=" + creatorId;
+                    tabUrl = currentUrl + "/partner/im?shop_id=" + oecSellerId + "&creator_id=" + creatorId + "&market=100&enter_from=find_creators";
                     break;
             }
 
@@ -383,29 +431,15 @@ async function sendMessage(request) {
                             return reject(chrome.runtime.lastError);
                         }
 
-                        // 等待页面加载完成
-                        await new Promise(resolve => setTimeout(resolve, 3000));
-
                         try {
+
+                            sendToPopup("sendMessage", `正在加载达人${creator.handle.value}的私信页面...`, true);
+
                             // 注入代码到目标标签页
-                            await executeScriptInTab(newTab.id, request.send_message.message_type);
-
-                            // 轮询检查消息发送结果
-                            let result = null;
-                            let attempts = 0;
-                            const maxAttempts = 60;
-
-                            while (attempts < maxAttempts && !result) {
-                                await new Promise(resolve => setTimeout(resolve, 1000));
-                                console.log(`正在检查消息发送结果，尝试次数: ${attempts}`);
-                                result = await checkMessageSendResult();
-                                attempts++;
-                            }
-
-                            // 处理结果
+                            const result = await executeScriptInTab(newTab.id, creator.handle.value, request.send_message.message_type);
                             if (result) {
                                 console.log(`达人${creatorId}消息发送结果:`, result);
-                                if (result.success.success) {
+                                if (result.success) {
                                     messageSendState.successCount++;
                                     console.log(`发送成功，当前计数: ${messageSendState.successCount}/${messageSendState.needSendNum}`);
 
@@ -428,18 +462,16 @@ async function sendMessage(request) {
                                         body: JSON.stringify(data)
                                     });
 
-                                    sendToPopup("sendMessage", `达人${creator.handle.value}消息发送成功，当前计数: ${messageSendState.successCount}/${messageSendState.needSendNum}`, true)
+                                    sendToPopup("sendMessage", `达人${creator.handle.value}消息发送完成，当前计数: ${messageSendState.successCount}/${messageSendState.needSendNum}`, true)
                                 } else {
-                                    sendToPopup("sendMessage", `达人${creator.handle.value}消息发送失败:${result.success.error}，跳过`, result.success.work_status)
+                                    sendToPopup("sendMessage", `达人${creator.handle.value}消息发送失败:${result.text}，跳过`, result.work_status)
                                 }
                             } else {
                                 console.log(`达人${creatorId}超时未获取到发送结果`);
                             }
-                            //清理 messageSendResult
-                            chrome.storage.local.remove('messageSendResult');
                             // 关闭标签页
                             chrome.tabs.remove(newTab.id);
-                            if (!result.success.work_status) {
+                            if (!result.work_status) {
                                 stopSendMessage();
                             }
                             await new Promise(resolve => setTimeout(resolve, 1000));
@@ -447,7 +479,6 @@ async function sendMessage(request) {
 
                         } catch (error) {
                             console.error(`处理达人${creator.handle.value}时出错:`, error);
-
                             chrome.tabs.remove(newTab.id);
                             resolve(); // 即使出错也继续处理下一个
                         }
@@ -1100,7 +1131,6 @@ async function filterCreators(creatorList, shopId, request, filterType) {
     }
 }
 
-
 //创建邀约分组
 async function createInvitationGroup(tabId, data, oecSellerId) {
     try {
@@ -1239,29 +1269,6 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
         success: true,
         data: {msg_type: 'info', work_status: true, text: "该页达人已全部邀约过", creator_list: creatorList}
     };
-}
-
-async function saveGroupInfoToServer(invitationId, oecSellerId, request) {
-    const data = {
-        "invitation_id": invitationId,
-        "shop_id": oecSellerId,
-        "creators": [oecSellerId],
-        "products": request.invitation_group.product_list.map(product => product.product_id)
-    };
-
-    try {
-        await fetch('https://jtldev.ainop.live/client/user/creator_collab_log', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${(await getAccountConfig()).accessToken}`, // 使用传入的账户令牌进行认证
-                'x-client-type': 'web'
-            },
-            body: JSON.stringify(data)
-        });
-    } catch (error) {
-        console.error("保存分组信息到服务器失败:", error);
-    }
 }
 
 async function handleInviteResult(inviteResult, creator, invitationId, oecSellerId, invitationNum, request, tabId) {
@@ -1794,17 +1801,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             sendMessage(request.data).then(r => sendResponse(r))
             return true;
 
-        case "messageSendResult":
-            chrome.storage.local.set({messageSendResult: request.data}, () => {
-                if (chrome.runtime.lastError) {
-                    console.error("存储messageSendResult失败:", chrome.runtime.lastError);
-                    sendResponse({success: false});
-                } else {
-                    sendResponse({success: true});
-                }
-            });
-            return true; // 表示需要异步发送响应
-
         case "stopSendMessage":
             stopSendMessage();
             return true;
@@ -1816,7 +1812,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             return true;
 
         case "targetInvitation"://邀约
-            //清理 messageSendResult
             targetInvitation(request.data).then(result => {
                 sendResponse(result);
             });
@@ -1835,12 +1830,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         case "stopCreatorsCollect":
             stopCreatorsCollect();
             return true;
-
-
-        default:
-            console.warn('未知的消息类型：', request.type);
-            sendResponse({status: 'error', message: '未知的消息类型'});
-            break;
 
     }
 });
