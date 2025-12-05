@@ -483,39 +483,35 @@ async function getProductList(request) {
     console.log("开始获取商品列表:", request)
 
     try {
-        // 获取店铺信息
-        const tabs = await getTabsByDomains(TARGET_DOMAINS);
-        if (tabs.length === 0) {
+        // 获取 tab
+        const tab = await getActiveTab();
+        if (!tab) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
             resetSendState();
             return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
         }
-        const tab = tabs[0];
 
-        // 获取店铺信息
-        const accountInfo = await new Promise(resolve => {
-            chrome.tabs.sendMessage(tab.id, {type: "getAccountInfo"}, (response) => {
-                if (response && response.success && response.data.code === 0) {
-                    resolve(response.data);
-                } else {
-                    resolve(null);
-                }
-            });
-        });
-        console.log("获取店铺信息:", accountInfo)
-
-        if (!accountInfo) {
+        // 获取账户信息
+        const accountResult = await getAccountInfo();
+        if (!accountResult.success) {
             console.error("获取店铺信息失败");
             resetSendState();
-            return {success: false, error: '获取店铺信息失败', message: '获取店铺信息失败'};
+            return {success: false, error: accountResult.error};
         }
-
-        console.log("获取店铺信息成功:", accountInfo)
+        const accountInfo = accountResult.data;
+        const oecSellerId = accountInfo.binding_seller_id ||
+            accountInfo?.partner_biz_role_info?.market_list?.[0]?.type_list?.[0]?.partner_id ||
+            null;
+        if (!oecSellerId) {
+            console.error("无法获取有效的店铺ID");
+            resetSendState();
+            return {success: false, error: "无法获取有效的店铺ID"};
+        }
 
         const productList = await new Promise(resolve => {
             const requestData = {
                 ...request,
-                oec_seller_id: accountInfo.binding_seller_id
+                oec_seller_id: oecSellerId
             };
             chrome.tabs.sendMessage(tab.id, requestData, (response) => {
                 if (response && response.success && response.data.code === 0) {
