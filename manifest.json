@@ -46,7 +46,8 @@
     "*://*.tiktok.com/*",
     "*://*.tiktokglobalshop.com/*",
     "*://*.tiktokshopglobalselling.com/*",
-    "*://*.tokopedia.com/*"
+    "*://*.tokopedia.com/*",
+    "*://*.tiktokshop.com/*"
   ],
   "web_accessible_resources": [
     {

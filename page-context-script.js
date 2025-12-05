@@ -162,64 +162,62 @@ window.rpa = {
 window.SendTextContent = async function (textContent) {
     const sendButton = await window.rpa.waitElement(".arco-btn-primary", 10);
     if (!sendButton) {
-        throw "未找到发送按钮";
+        return {success: true, work_status: true, text: '每周最多可以向未联系达人发送 5 条消息'};
     }
     if (textContent === "") {
-        return false;
+        return {success: true, work_status: true, text: '未检测到您要发送的文字'};
     }
     await window.rpa.sleep(500);
-    const textInput = await window.rpa.waitElement("#imTextarea", 10);
+    const textInput = await window.rpa.waitElement("textarea", 10);
     if (!textInput) {
-        throw "未找到文本输入框";
+        return {success: true, work_status: true, text: '未检测到输入框'};
     }
     await window.rpa.inputText(textInput, textContent);
     await window.rpa.sleep(1000);
     await window.rpa.clickButton(sendButton);
-    console.log("发送文本成功");
-    return true;
+    return {success: true, work_status: true, text: '发送文字成功'};
 };
 
 // 发送图片
 window.SendImage = async function (imageUrl) {
     const sendButton = await window.rpa.waitElement(".arco-btn-primary", 10);
     if (!sendButton) {
-        throw "未查找到发送按钮";
+        return {success: true, work_status: true, text: '每周最多可以向未联系达人发送 5 条消息'};
     }
     if (imageUrl === '') {
-        return false;
+        return {success: true, work_status: true, text: '未检测到您要发送的图片'};
     }
     await window.rpa.sleep(500);
     if (!(await window.rpa.sendImageUrl(imageUrl))) {
         console.info("处理上传图片失败");
-        return false;
+        return {success: true, work_status: true, text: '上传图片失败'};
     }
     await window.rpa.sleep(1000);
     const imageSendButton = document.querySelector('.zoomModal-enter-done .arco-btn-primary');
     await window.rpa.clickButton(imageSendButton);
     await window.rpa.sleep(1000);
-    console.log("发送图片成功");
-    return true;
+    return {success: true, work_status: true, text: '发送图片成功'};
 };
 
 // 发送商品卡
 window.SendGoodsCard = async function (message) {
     const sendButton = await window.rpa.waitElement(".arco-btn-primary", 10);
     if (!sendButton) {
-        throw "未查找到发送按钮";
+        return {success: true, work_status: true, text: '每周最多可以向未联系达人发送 5 条消息'};
     }
     if (message.content === '') {
-        return false;
+        return {success: true, work_status: true, text: '未检查到您要发送的商品卡'};
     }
     const tabElements = document.querySelector("#arco-tabs-0-tab-1 > span > span > div > div:nth-child(1)");
     await window.rpa.clickButton(tabElements);
     await window.rpa.sleep(1000);
     const searchInput = await window.rpa.waitElement("#arco-tabs-0-panel-1 > div > div > div.m4b-input-group-select > div.arco-input-group-wrapper.arco-input-group-wrapper-default.arco-input-has-suffix.arco-input-search.m4b-input-search.cursor-pointer.m4b-input-group-select-child > span > span > input");
     if (!searchInput) {
-        throw "未找到搜索输入框";
+        return {success: true, work_status: true, text: '未找到商品卡输入框'};
     }
 
     if (message.productSelectType === "id") {
-        const selectTrigger = document.querySelector("#arco-tabs-0-panel-1 > div > div > div.m4b-input-group-select > div.arco-select.arco-select-single.arco-select-size-default.m4b-select.m4b-new-select.m4b-select.m4b-input-group-select-child.m4b-select-has-tooltip-error.m4b-select-multiple-nowrap")
+        const selectTrigger = document.querySelector("[role=combobox]")
         await window.rpa.clickButton(selectTrigger);
         await window.rpa.sleep(1000);
         const idOption = document.querySelector('li[role="option"]:not(.arco-select-option-selected)');
@@ -233,40 +231,53 @@ window.SendGoodsCard = async function (message) {
     const searchIcon = document.getElementById("workbench-container").getElementsByClassName("arco-input-group-suffix")[0];
     await window.rpa.clickButton(searchIcon);
     await window.rpa.sleep(2000);
-    let sendButtons = document.getElementById("workbench-container").getElementsByClassName("arco-btn-primary-text");
+    let sendButtons = document.querySelectorAll('#workbench-container [data-tid="m4b_button"]');
     if (sendButtons.length === 0) {
-        throw "未找到商品";
+        return {success: true, work_status: true, text: '未找到合适的商品'};
     }
-    console.log(sendButtons[0]);
-    console.log("发送商品卡成功");
-    return true;
+    await window.rpa.clickButton(sendButtons[0]);
+    return {success: true, work_status: true, text: '发送商品卡成功'};
 };
 
-// 消息发送主函数
-window.sendMessageToCreator = async function (scriptParams) {
+window.sendMessageToCreator = async function (tabId, creatorName, scriptParams) {
     try {
-        try {
-            const sendButton = await window.rpa.waitElement(".arco-btn-primary", 10);
-            if (!sendButton) {
-                throw "未查找到发送按钮";
-            }
-        } catch (e) {
-            return {success: false, work_status: false, error: '私信页面加载失败 请检查网络环境'};
+        const currentDomain = window.location.hostname;
+        let tabWaitTimeout = 30; // 默认30秒
+        if (currentDomain.includes('tiktokshop.com')) {
+            tabWaitTimeout = 300;
+        } else if (currentDomain.includes('tiktokshopglobalselling.com')) {
+            tabWaitTimeout = 30;
         }
+        const workbenchContainer = await window.rpa.waitElement("#workbench-container:not(.hidden)", tabWaitTimeout);
+        if (!workbenchContainer) {
+            return {success: true, work_status: true, error: `达人${creatorName}私信页面加载失败，请检查您的网络环境`}
+        }
+
+        window.postMessage({
+            type: "MESSAGE_SEND_RESULT",
+            data: {
+                data: {
+                    success: true,
+                    "work_status": true,
+                    "text": `达人${creatorName}私信页面加载成功，开始发送私信`
+                },
+                timestamp: Date.now(),
+                tabId: tabId
+            }
+        }, "*");
 
         const errorModalContent = document.querySelector(".arco-modal-content");
         if (errorModalContent) {
             const modalText = errorModalContent.textContent.trim();
-            return {success: false, work_status: false, error: modalText};
+            return {success: false, work_status: false, text: modalText};
         }
 
-        let sendSuccess = false;
         let chatMsgItems = Array.isArray(scriptParams) ? scriptParams :
             (scriptParams.message_type || []);
 
         if (!Array.isArray(chatMsgItems) || chatMsgItems.length === 0) {
             console.log("没有消息需要发送");
-            return {success: false, work_status: false, error: '请填写需要发送的内容'};
+            return {success: false, work_status: false, text: '请填写需要发送的内容'};
         }
 
         for (let i = 0; i < chatMsgItems.length; i++) {
@@ -276,57 +287,83 @@ window.sendMessageToCreator = async function (scriptParams) {
                 continue;
             }
 
+            // 消息类型映射
+            let msg;
+            switch (messageItem.type) {
+                case "text":
+                    msg = "文字"
+                    break;
+                case "image":
+                    msg = "图片"
+                    break;
+                case "goods":
+                    msg = "商品卡"
+                    break;
+                default:
+                    console.log(`不支持的消息类型: ${messageItem.type}`);
+                    continue;
+            }
+
+            window.postMessage({
+                type: "MESSAGE_SEND_RESULT",
+                data: {
+                    data: {
+                        success: true,
+                        work_status: true,
+                        text: `对达人${creatorName}开始发送${msg}（${i + 1}/${chatMsgItems.length}）`
+                    },
+                    timestamp: Date.now(),
+                    tabId: tabId
+                }
+            }, "*");
+
+            // 处理不同类型的消息
+            let result;
             switch (messageItem.type) {
                 case "text":
                     try {
-                        sendSuccess = await window.SendTextContent(messageItem.content);
-                        if (!sendSuccess) {
-                            console.log("发送文本失败");
-                            return {success: false, work_status: true, error: '发送文本失败'};
-                        }
+                        result = await window.SendTextContent(messageItem.content);
                     } catch (error) {
                         console.error("发送文本时出错:", error);
-                        return {success: false, work_status: true, error: '发送文本失败'};
+                        result = {success: true, work_status: true, text: `发送文本失败`};
                     }
                     break;
                 case "image":
                     try {
-                        sendSuccess = await window.SendImage(messageItem.content);
-                        if (!sendSuccess) {
-                            console.log("发送图片失败");
-                            return {success: false, work_status: true, error: '发送图片失败'};
-                        }
+                        result = await window.SendImage(messageItem.content);
                     } catch (error) {
                         console.error("发送图片时出错:", error);
-                        return {success: false, work_status: true, error: '发送图片失败'};
+                        result = {success: true, work_status: true, error: '发送图片失败'};
                     }
                     break;
                 case "goods":
                     try {
-                        sendSuccess = await window.SendGoodsCard(messageItem);
-                        if (!sendSuccess) {
-                            console.log("发送商品失败");
-                            return {success: false, work_status: true, error: '发送商品失败'};
-                        }
+                        result = await window.SendGoodsCard(messageItem);
                     } catch (error) {
                         console.error("发送商品时出错:", error);
-                        return {success: false, work_status: true, error: '发送商品失败'};
+                        result = {success: true, work_status: true, error: '发送商品失败'};
                     }
                     break;
-                default:
-                    console.log(`不支持的消息类型: ${messageItem.type}`);
-                    break;
             }
+
+            window.postMessage({
+                type: "MESSAGE_SEND_RESULT",
+                data: {
+                    data: result,
+                    timestamp: Date.now(),
+                    tabId: tabId
+                }
+            }, "*");
 
             // 消息间隔
             await window.rpa.sleep(1000);
         }
 
         await window.rpa.sleep(1000);
-        return {success: true, work_status: true};
+        return {success: false, work_status: true, text: `对达人${creatorName}发送私信结束`};
 
     } catch (error) {
         console.error("出现运行私信错误：" + error);
-        return {success: false, work_status: false};
+        return {success: false, work_status: false, text: `对达人${creatorName}发送私信失败`};
     }
 };
