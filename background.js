@@ -4,7 +4,7 @@ async function getTabsByDomains(platform) {
     // 根据平台类型确定要查询的域名
     if (platform === 0) {
         // 商家平台
-        domains = ["*://*.tiktokshopglobalselling.com/*"];
+        domains = ["*://*.tiktokshopglobalselling.com/*","*://*.tiktok.com/*"];
     } else if (platform === 1) {
         // 机构平台
         domains = ["*://*.tiktokshop.com/*"];
@@ -39,26 +39,51 @@ async function getActiveTab() {
 }
 
 // 新增状态跟踪变量
-let messageSendState = {
+let globalTaskState = {
     successCount: 0,       // 成功发送计数
     currentPage: 0,        // 当前查询页码
     needSendNum: 0,        // 需要发送的总人数
     isProcessing: false,    // 是否正在处理中，防止并发问题
-    stopRequested: false,   // 添加停止请求标志
     isPrefetching: false,   // 是否正在预取中，防止并发问题
+    tabId: null,
 };
 
+// 更新任务状态的函数
+function updateGlobalTaskState(state) {
+    globalTaskState = { ...globalTaskState, ...state };
+    // 持久化到 storage
+    chrome.storage.local.set({ globalTaskState });
+}
+
+// 获取任务状态的函数
+function getGlobalTaskState() {
+    return new Promise((resolve) => {
+        chrome.storage.local.get(['globalTaskState'], (result) => {
+            resolve(result.globalTaskState);
+        });
+    });
+}
+
 // 重置发送状态
-function resetSendState() {
-    messageSendState = {
+function resetGlobalTaskState() {
+    globalTaskState = {
         successCount: 0,
         currentPage: 0,
         needSendNum: 0,
         isProcessing: false,
         stopRequested: false,
         isPrefetching: false,
+        tabId: null,
     };
     chrome.storage.local.remove('creatorSearchData');
+    chrome.storage.local.remove('globalTaskState');
+}
+
+function stopGlobalTask() {
+    updateGlobalTaskState({
+        isProcessing: false,    // 是否正在处理中，防止并发问题
+        tabId: null,
+    })
 }
 
 // 从存储中获取最新的searchData
@@ -230,18 +255,6 @@ async function executeScriptInTab(tabId, creatorName, scriptParams) {
 // 开始发送消息
 async function sendMessage(request) {
     console.log("开始发送消息:", request)
-
-    // 防止重复处理
-    if (messageSendState.isProcessing) {
-        console.warn("已有发送任务正在进行中，忽略新请求");
-        return {
-            success: false,
-            msg_type: 'result',
-            error: '已有发送任务正在进行中，请等待任务结束',
-            message: '已有发送任务正在进行中，请等待任务结束'
-        };
-    }
-
     // 数据验证
     if (!request || !request.send_message) {
         console.error("请求数据不完整，缺少send_message");
@@ -253,16 +266,11 @@ async function sendMessage(request) {
         };
     }
 
-    // 初始化发送状态
-    resetSendState();
-    const isBenchmarkShop = request.send_message.is_benchmark_shop || false;
-    messageSendState.needSendNum = request.send_message.need_send_num || 0;
-    messageSendState.isProcessing = true;
-    messageSendState.stopRequested = false; // 初始化停止标志
-
-    if (!isBenchmarkShop && messageSendState.needSendNum <= 0) {
+    const isBenchmarkShop = request.send_message.is_benchmark_shop || false;//对标店铺
+    globalTaskState.needSendNum = request.send_message.need_send_num || 0;
+    if (!isBenchmarkShop && globalTaskState.needSendNum <= 0) {
         console.error("need_send_num必须大于0");
-        resetSendState();
+        resetGlobalTaskState();
         return {success: false, msg_type: 'result', error: '发送数量不能为0', message: '请输入发需送达人数量'};
     }
 
@@ -271,15 +279,20 @@ async function sendMessage(request) {
         const tab = await getActiveTab();
         if (!tab) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
-            resetSendState();
+            resetGlobalTaskState();
             return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
         }
+
+        updateGlobalTaskState({
+            isProcessing: true,    // 是否正在处理中，防止并发问题
+            tabId: tab.id,
+        })
 
         // 获取账户信息
         const accountResult = await getAccountInfo();
         if (!accountResult.success) {
             console.error("获取店铺信息失败");
-            resetSendState();
+            resetGlobalTaskState();
             return {success: false, error: accountResult.error};
         }
         const accountInfo = accountResult.data;
@@ -288,7 +301,7 @@ async function sendMessage(request) {
             null;
         if (!oecSellerId) {
             console.error("无法获取有效的店铺ID");
-            resetSendState();
+            resetGlobalTaskState();
             return {success: false, error: "无法获取有效的店铺ID"};
         }
 
@@ -302,12 +315,13 @@ async function sendMessage(request) {
 
         await injectTaskOverlay(tab.id, "stopSendMessage")
 
-        while (isBenchmarkShop || messageSendState.successCount < messageSendState.needSendNum) {
+        while (isBenchmarkShop || globalTaskState.successCount < globalTaskState.needSendNum) {
             // 检查是否请求停止
-            if (messageSendState.stopRequested) {
+            const localGlobalTaskState =  await getGlobalTaskState();
+            if (!localGlobalTaskState.isProcessing) {
                 console.log("收到停止请求，终止私信任务");
-                const successCount = messageSendState.successCount
-                resetSendState();
+                const successCount = globalTaskState.successCount
+                resetGlobalTaskState();
                 await removeTaskOverlay(tab.id)
                 return {
                     success: true,
@@ -327,10 +341,10 @@ async function sendMessage(request) {
                     creatorList = nextCreatorBatch
                     nextCreatorBatch = []
                     console.log(`使用预获取的达人批次，剩余数量: ${creatorList.length}`);
-                    messageSendState.isPrefetching = false;
+                    globalTaskState.isPrefetching = false;
                 } else {
                     if (isBenchmarkShop && benchmarkShop < benchmarkShopMaxNum) {
-                        messageSendState.isPrefetching = false;
+                        globalTaskState.isPrefetching = false;
                         const message = request.send_message.message_type[benchmarkShop]
                         const shopName = message.shopName
                         minGMV = message.minGMV
@@ -366,10 +380,10 @@ async function sendMessage(request) {
                     } else if (!isBenchmarkShop) {
                         //非对标店铺
                         const storedSearch = await getStoredSearchData(request.search_creator);
-                        messageSendState.currentPage = storedSearch.pagination?.page || 0;
+                        globalTaskState.currentPage = storedSearch.pagination?.page || 0;
 
                         // 计算需要获取的达人数量：固定9页(108个)或need_send_num，取较小值
-                        const needCount = Math.min(108, messageSendState.needSendNum);
+                        const needCount = Math.min(108, globalTaskState.needSendNum);
                         creatorList = await getCreatorList(tab.id, oecSellerId, needCount, "sendMessage")
                         console.log(`需要获取的达人信息：`, creatorList)
                         if (creatorList.success) {
@@ -392,7 +406,7 @@ async function sendMessage(request) {
             const creatorId = creator.creator_oecuid.value;
             sendToPopup("sendMessage", `开始私信达人${creator.handle.value}`, true)
 
-            if (!messageSendState.isPrefetching) {
+            if (!globalTaskState.isPrefetching) {
                 if (isBenchmarkShop) {
                     getBenchmarkShopCreatorList(tab.id, oecSellerId, benchmarkShopId, minGMV, benchmarkCreatorPageNo, 50).then(result => {
                         if (result.allCreators.length === 0) {
@@ -402,7 +416,7 @@ async function sendMessage(request) {
                         nextCreatorBatch = result.allCreators;
                     })
                 } else if (!isBenchmarkShop) {
-                    const needCount = Math.min(108, messageSendState.needSendNum);
+                    const needCount = Math.min(108, globalTaskState.needSendNum);
                     prefetchNextCreatorBatch(tab.id, oecSellerId, needCount, "sendMessage").then(result => {
                         nextCreatorBatch = result;
                     });
@@ -440,8 +454,8 @@ async function sendMessage(request) {
                             if (result) {
                                 console.log(`达人${creatorId}消息发送结果:`, result);
                                 if (result.success) {
-                                    messageSendState.successCount++;
-                                    console.log(`发送成功，当前计数: ${messageSendState.successCount}/${messageSendState.needSendNum}`);
+                                    globalTaskState.successCount++;
+                                    console.log(`发送成功，当前计数: ${globalTaskState.successCount}/${globalTaskState.needSendNum}`);
 
                                     const data = {
                                         "creator_id": creatorId,
@@ -462,7 +476,7 @@ async function sendMessage(request) {
                                         body: JSON.stringify(data)
                                     });
 
-                                    sendToPopup("sendMessage", `达人${creator.handle.value}消息发送完成，当前计数: ${messageSendState.successCount}/${messageSendState.needSendNum}`, true)
+                                    sendToPopup("sendMessage", `达人${creator.handle.value}消息发送完成，当前计数: ${globalTaskState.successCount}/${globalTaskState.needSendNum}`, true)
                                 } else {
                                     sendToPopup("sendMessage", `达人${creator.handle.value}消息发送失败:${result.text}，跳过`, result.work_status)
                                 }
@@ -472,7 +486,7 @@ async function sendMessage(request) {
                             // 关闭标签页
                             chrome.tabs.remove(newTab.id);
                             if (!result.work_status) {
-                                stopSendMessage();
+                                stopGlobalTask();
                             }
                             await new Promise(resolve => setTimeout(resolve, 1000));
                             resolve();
@@ -490,7 +504,7 @@ async function sendMessage(request) {
             }
         }
 
-        resetSendState();
+        resetGlobalTaskState();
         await removeTaskOverlay(tab.id)
         return {
             success: true,
@@ -500,14 +514,10 @@ async function sendMessage(request) {
 
     } catch (error) {
         console.error("发送消息初始化失败:", error);
-        resetSendState();
+        resetGlobalTaskState();
         return {success: false, msg_type: 'result', error: error.message, message: `私信失败:${error}`};
     }
 
-}
-
-async function stopSendMessage() {
-    messageSendState.stopRequested = true;
 }
 
 async function getProductList(request) {
@@ -625,11 +635,12 @@ async function getCreatorList(tabId, oecSellerId, needCount, msgType) {
     // 计算需要请求的页数
     const totalPages = Math.ceil(needCount / 12);
 
-    while (allCreators.length < needCount && messageSendState.currentPage < totalPages + messageSendState.currentPage) {
-        if (messageSendState.stopRequested) {
+    while (allCreators.length < needCount && globalTaskState.currentPage < totalPages + globalTaskState.currentPage) {
+        const localGlobalTaskState =  await getGlobalTaskState();
+        if (!localGlobalTaskState.isProcessing) {
             console.log("收到停止请求，终止邀约任务");
-            const successCount = messageSendState.successCount
-            resetSendState();
+            const successCount = globalTaskState.successCount
+            resetGlobalTaskState();
             await removeTaskOverlay(tabId)
             return {
                 success: true,
@@ -659,17 +670,17 @@ async function getCreatorList(tabId, oecSellerId, needCount, msgType) {
                 // 添加到总列表中
                 allCreators = allCreators.concat(creatorListResponse.data.creator_profile_list);
 
-                messageSendState.currentPage++
+                globalTaskState.currentPage++
                 const nextPageSearch = {
                     ...storedSearch,
                     pagination: {
                         ...storedSearch.pagination,
-                        page: messageSendState.currentPage
+                        page: globalTaskState.currentPage
                     }
                 };
                 await updateSearchData(nextPageSearch)
                 if (msgType) {
-                    sendToPopup(msgType, `获取第${messageSendState.currentPage}页达人成功`, true)
+                    sendToPopup(msgType, `获取第${globalTaskState.currentPage}页达人成功`, true)
                 }
 
             } else {
@@ -722,9 +733,9 @@ async function getBenchmarkShopId(shopName) {
 }
 
 async function getBenchmarkShopCreatorList(tabId, oecSellerId, shopId, minGMV, pageNo, pageSize) {
-    if (messageSendState.isPrefetching) return;
+    if (globalTaskState.isPrefetching) return;
     if (pageNo !== 1) {
-        messageSendState.isPrefetching = true;
+        globalTaskState.isPrefetching = true;
     }
     let allCreators = [];
     let hasMoreData = true;
@@ -733,10 +744,11 @@ async function getBenchmarkShopCreatorList(tabId, oecSellerId, shopId, minGMV, p
     const maxConsecutiveEmpty = 3; // 最大连续空数据次数
 
     while (allCreators.length < pageSize && hasMoreData) {
-        if (messageSendState.stopRequested) {
+        const localGlobalTaskState =  await getGlobalTaskState();
+        if (!localGlobalTaskState.isProcessing) {
             console.log("收到停止请求，终止任务");
-            const successCount = messageSendState.successCount
-            resetSendState();
+            const successCount = globalTaskState.successCount
+            resetGlobalTaskState();
             await removeTaskOverlay(tabId)
             return {
                 success: true,
@@ -795,7 +807,7 @@ async function getBenchmarkShopCreatorList(tabId, oecSellerId, shopId, minGMV, p
                             "filter_params": {},
                             "algorithm": 1
                         });
-                        messageSendState.currentPage = storedSearch.pagination?.page || 0;
+                        globalTaskState.currentPage = storedSearch.pagination?.page || 0;
                         const detailedCreatorList = await getCreatorList(tabId, oecSellerId, 12);
                         chrome.storage.local.remove('creatorSearchData');
 
@@ -989,9 +1001,9 @@ async function getCreatorDetail(tabId, creatorId, oecSellerId) {
 }
 
 async function prefetchNextCreatorBatch(tabId, oecSellerId, needCount, msgType) {
-    if (messageSendState.isPrefetching) return;
+    if (globalTaskState.isPrefetching) return;
 
-    messageSendState.isPrefetching = true;
+    globalTaskState.isPrefetching = true;
 
     console.log(`开始预获取下一批达人数据...`)
 
@@ -999,11 +1011,12 @@ async function prefetchNextCreatorBatch(tabId, oecSellerId, needCount, msgType) 
     // 计算需要请求的页数
     const totalPages = Math.ceil(needCount / 12);
 
-    while (allCreators.length < needCount && messageSendState.currentPage < totalPages + messageSendState.currentPage) {
-        if (messageSendState.stopRequested) {
+    while (allCreators.length < needCount && globalTaskState.currentPage < totalPages + globalTaskState.currentPage) {
+        const localGlobalTaskState =  await getGlobalTaskState();
+        if (!localGlobalTaskState.isProcessing) {
             console.log("收到停止请求，终止预获取下一批达人数据任务");
-            const successCount = messageSendState.successCount
-            resetSendState();
+            const successCount = globalTaskState.successCount
+            resetGlobalTaskState();
             await removeTaskOverlay(tabId)
             return {
                 success: true,
@@ -1033,16 +1046,16 @@ async function prefetchNextCreatorBatch(tabId, oecSellerId, needCount, msgType) 
                 // 添加到总列表中
                 allCreators = allCreators.concat(creatorListResponse.data.creator_profile_list);
 
-                messageSendState.currentPage++
+                globalTaskState.currentPage++
                 const nextPageSearch = {
                     ...storedSearch,
                     pagination: {
                         ...storedSearch.pagination,
-                        page: messageSendState.currentPage
+                        page: globalTaskState.currentPage
                     }
                 };
                 await updateSearchData(nextPageSearch)
-                sendToPopup(msgType, `预获取第${messageSendState.currentPage}页达人成功`, true)
+                sendToPopup(msgType, `预获取第${globalTaskState.currentPage}页达人成功`, true)
 
             } else {
                 // 如果某一页没有数据，跳出循环
@@ -1161,10 +1174,11 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
     const creatorsToTry = [...creatorList];
 
     for (let i = 0; i < creatorsToTry.length; i++) {
-        if (messageSendState.stopRequested) {
+        const localGlobalTaskState =  await getGlobalTaskState();
+        if (!localGlobalTaskState.isProcessing) {
             console.log("收到停止请求，终止邀约任务");
-            const successCount = messageSendState.successCount
-            resetSendState();
+            const successCount = globalTaskState.successCount
+            resetGlobalTaskState();
             await removeTaskOverlay(tabId)
             return {
                 success: true,
@@ -1278,7 +1292,7 @@ async function handleInviteResult(inviteResult, creator, invitationId, oecSeller
         // 成功邀请的情况
         if (inviteResult.data && inviteResult.data.success_cnt && inviteResult.data.success_cnt > 0) {
             // 更新计数
-            messageSendState.successCount++;
+            globalTaskState.successCount++;
             data = {
                 "invitation_id": invitationId,
                 "shop_id": oecSellerId,
@@ -1387,18 +1401,6 @@ async function inviteCreatorsToGroup(tabId, creatorId, groupId, oecSellerId) {
 
 async function targetInvitation(request) {
     console.log("开始邀约:", request)
-
-    // 防止重复处理
-    if (messageSendState.isProcessing) {
-        console.warn("已有发送任务正在进行中，忽略新请求");
-        return {
-            success: false,
-            msg_type: 'result',
-            error: '已有发送任务正在进行中，请等待任务结束',
-            message: '已有发送任务正在进行中，请等待任务结束'
-        };
-    }
-
     // 数据验证
     if (!request || !request.send_message) {
         console.error("请求数据不完整，缺少send_message");
@@ -1410,16 +1412,11 @@ async function targetInvitation(request) {
         };
     }
 
-    // 初始化发送状态
-    resetSendState();
     const isBenchmarkShop = request.send_message.is_benchmark_shop || false;
-    messageSendState.needSendNum = request.send_message.need_send_num || 0;
-    messageSendState.isProcessing = true;
-    messageSendState.stopRequested = false; // 初始化停止标志
-
-    if (!isBenchmarkShop && messageSendState.needSendNum <= 0) {
+    globalTaskState.needSendNum = request.send_message.need_send_num || 0;
+    if (!isBenchmarkShop && globalTaskState.needSendNum <= 0) {
         console.error("need_send_num必须大于0");
-        resetSendState();
+        resetGlobalTaskState();
         return {success: false, msg_type: 'result', error: '发送数量不能为0', message: '请输入发需送达人数量'};
     }
 
@@ -1428,15 +1425,20 @@ async function targetInvitation(request) {
         const tab = await getActiveTab();
         if (!tab) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
-            resetSendState();
+            resetGlobalTaskState();
             return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
         }
+
+        updateGlobalTaskState({
+            isProcessing: true,    // 是否正在处理中，防止并发问题
+            tabId: tab.id,
+        })
 
         // 获取账户信息
         const accountResult = await getAccountInfo();
         if (!accountResult.success) {
             console.error("获取店铺信息失败");
-            resetSendState();
+            resetGlobalTaskState();
             return {success: false, error: accountResult.error};
         }
         const accountInfo = accountResult.data;
@@ -1449,12 +1451,13 @@ async function targetInvitation(request) {
 
         await injectTaskOverlay(tab.id, "stopTargetInvitation")
 
-        while (isBenchmarkShop || messageSendState.successCount < messageSendState.needSendNum) {
+        while (isBenchmarkShop || globalTaskState.successCount < globalTaskState.needSendNum) {
             // 检查是否请求停止
-            if (messageSendState.stopRequested) {
+            const localGlobalTaskState =  await getGlobalTaskState();
+            if (!localGlobalTaskState.isProcessing) {
                 console.log("收到停止请求，终止邀约任务");
-                const successCount = messageSendState.successCount
-                resetSendState();
+                const successCount = globalTaskState.successCount
+                resetGlobalTaskState();
                 await removeTaskOverlay(tab.id)
                 return {
                     success: true,
@@ -1472,13 +1475,13 @@ async function targetInvitation(request) {
                 if (nextCreatorBatch.length > 0) {
                     creatorList = nextCreatorBatch
                     nextCreatorBatch = []
-                    messageSendState.isPrefetching = false;
+                    globalTaskState.isPrefetching = false;
                 } else {
                     const storedSearch = await getStoredSearchData(request.search_creator);
-                    messageSendState.currentPage = storedSearch.pagination?.page || 0;
+                    globalTaskState.currentPage = storedSearch.pagination?.page || 0;
 
                     // 计算需要获取的达人数量：固定9页(108个)或need_send_num，取较小值
-                    const needCount = Math.min(108, messageSendState.needSendNum);
+                    const needCount = Math.min(108, globalTaskState.needSendNum);
                     creatorList = await getCreatorList(tab.id, oecSellerId, needCount, "targetInvitation")
                     if (creatorList.success) {
                         await removeTaskOverlay(tab.id)
@@ -1493,8 +1496,8 @@ async function targetInvitation(request) {
                 sendToPopup("targetInvitation", `去重后剩余${creatorList.length}个达人`, true)
             }
 
-            if (!messageSendState.isPrefetching) {
-                const needCount = Math.min(108, messageSendState.needSendNum);
+            if (!globalTaskState.isPrefetching) {
+                const needCount = Math.min(108, globalTaskState.needSendNum);
                 prefetchNextCreatorBatch(tab.id, oecSellerId, needCount, "targetInvitation").then(result => {
                     nextCreatorBatch = result;
                 });
@@ -1507,7 +1510,7 @@ async function targetInvitation(request) {
 
                 if (!groupCreationResult.data.work_status) {
                     console.error("所有达人都尝试创建分组失败");
-                    resetSendState();
+                    resetGlobalTaskState();
                     await removeTaskOverlay(tab.id)
                     return groupCreationResult;
                 }
@@ -1519,7 +1522,7 @@ async function targetInvitation(request) {
                 invitationId = groupCreationResult.data.invitation_id;
                 creatorList = groupCreationResult.data.creator_list;
                 sendToPopup("targetInvitation", `创建邀约分组成功，分组id: ${invitationId}`, true)
-                messageSendState.successCount++;
+                globalTaskState.successCount++;
                 invitationNum = 1;
                 sendToPopup("targetInvitation", `创建分组后剩余${creatorList.length}个达人`, true)
                 // 保存分组信息到服务器
@@ -1548,10 +1551,10 @@ async function targetInvitation(request) {
                     if (inviteResult.data && inviteResult.data.success_cnt && inviteResult.data.success_cnt > 0) {
                         invitationNum++;
                         sendToPopup("targetInvitation", `成功邀请达人: ${creator.handle.value} 到分组: ${invitationId}`, true)
-                        sendToPopup("targetInvitation", `总邀请成功数量: ${messageSendState.successCount}/${isBenchmarkShop ? '∞' : messageSendState.needSendNum}`, true)
+                        sendToPopup("targetInvitation", `总邀请成功数量: ${globalTaskState.successCount}/${isBenchmarkShop ? '∞' : globalTaskState.needSendNum}`, true)
                         sendToPopup("targetInvitation", `当前分组已邀请数量: ${invitationNum}/50`, true)
                         console.log(`成功邀请达人: ${creator.handle.value} 到分组: ${invitationId}`)
-                        console.log(`总邀请成功数量: ${messageSendState.successCount}/${isBenchmarkShop ? '∞' : messageSendState.needSendNum}`)
+                        console.log(`总邀请成功数量: ${globalTaskState.successCount}/${isBenchmarkShop ? '∞' : globalTaskState.needSendNum}`)
                         console.log(`当前分组已邀请数量: ${invitationNum}/50`)
                     }
                 }
@@ -1573,7 +1576,7 @@ async function targetInvitation(request) {
             }
         }
 
-        resetSendState();
+        resetGlobalTaskState();
         await removeTaskOverlay(tab.id)
         return {
             success: true,
@@ -1582,31 +1585,14 @@ async function targetInvitation(request) {
 
     } catch (error) {
         console.error("邀约失败:", error);
-        resetSendState();
+        resetGlobalTaskState();
         return {success: false, msg_type: 'result', error: error.message, message: `邀约失败:${error}`};
     }
-}
-
-// 添加停止邀约函数
-function stopTargetInvitation() {
-    messageSendState.stopRequested = true;
 }
 
 //数据采集
 async function creatorsCollect(request) {
     console.log('开始数据采集')
-
-    // 防止重复处理
-    if (messageSendState.isProcessing) {
-        console.warn("已有发送任务正在进行中，忽略新请求");
-        return {
-            success: false,
-            msg_type: 'result',
-            error: '已有发送任务正在进行中，请等待任务结束',
-            message: '已有发送任务正在进行中，请等待任务结束'
-        };
-    }
-
     // 数据验证
     if (!request || request.length <= 0) {
         return {
@@ -1616,11 +1602,6 @@ async function creatorsCollect(request) {
             message: '请添加需要查询的达人'
         };
     }
-
-    // 初始化发送状态
-    resetSendState();
-    messageSendState.isProcessing = true;
-    messageSendState.stopRequested = false;
 
     // 初始化统计变量
     let totalProcessed = 0;  // 总处理人数
@@ -1633,15 +1614,20 @@ async function creatorsCollect(request) {
         const tab = await getActiveTab();
         if (!tab) {
             console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
-            resetSendState();
+            resetGlobalTaskState();
             return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
         }
+
+        updateGlobalTaskState({
+            isProcessing: true,    // 是否正在处理中，防止并发问题
+            tabId: tab.id,
+        })
 
         // 获取账户信息
         const accountResult = await getAccountInfo();
         if (!accountResult.success) {
             console.error("获取店铺信息失败");
-            resetSendState();
+            resetGlobalTaskState();
             return {success: false, error: accountResult.error};
         }
         const accountInfo = accountResult.data;
@@ -1650,7 +1636,7 @@ async function creatorsCollect(request) {
             null;
         if (!oecSellerId) {
             console.error("无法获取有效的店铺ID");
-            resetSendState();
+            resetGlobalTaskState();
             return {success: false, error: "无法获取有效的店铺ID"};
         }
 
@@ -1659,9 +1645,11 @@ async function creatorsCollect(request) {
         // 循环处理达人列表
         for (let i = 0; i < totalProcessed; i++) {
             // 检查是否请求停止
-            if (messageSendState.stopRequested) {
+            const localGlobalTaskState =  await getGlobalTaskState();
+            console.log("localGlobalTaskState:", localGlobalTaskState)
+            if (!localGlobalTaskState.isProcessing) {
                 console.log("收到停止请求，终止数据采集任务");
-                resetSendState();
+                resetGlobalTaskState();
                 return {
                     success: true,
                     data: {
@@ -1688,7 +1676,7 @@ async function creatorsCollect(request) {
                     "filter_params": {},
                     "algorithm": 1
                 });
-                messageSendState.currentPage = storedSearch.pagination?.page || 0;
+                globalTaskState.currentPage = storedSearch.pagination?.page || 0;
                 const creatorList = await getCreatorList(tab.id, oecSellerId, 12);
                 chrome.storage.local.remove('creatorSearchData');
                 let found = false;
@@ -1757,7 +1745,7 @@ async function creatorsCollect(request) {
         }
 
         // 任务完成，发送最终结果
-        resetSendState();
+        resetGlobalTaskState();
         return {
             success: true,
             data: {
@@ -1783,10 +1771,6 @@ async function creatorsCollect(request) {
 
 }
 
-function stopCreatorsCollect() {
-    messageSendState.stopRequested = true;
-}
-
 // background.js (扩展现有onMessage监听器)
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     console.log('background.js收到消息：', request);
@@ -1802,7 +1786,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             return true;
 
         case "stopSendMessage":
-            stopSendMessage();
+            stopGlobalTask();
             return true;
 
         case "getProductList":
@@ -1818,7 +1802,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             return true;
 
         case "stopTargetInvitation": // 添加停止邀约处理
-            stopTargetInvitation();
+            stopGlobalTask();
             return true;
 
         case "creatorsCollect":
@@ -1828,9 +1812,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             return true;
 
         case "stopCreatorsCollect":
-            stopCreatorsCollect();
+            stopGlobalTask();
             return true;
 
+        case "stopGlobalTask":
+            stopGlobalTask();
+            return true;
     }
 });
 
@@ -1913,6 +1900,42 @@ chrome.action.onClicked.addListener((tab) => {
     });
 });
 
+// 监听标签页更新事件，检测页面刷新
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+    // 检查是否是我们关心的域名
+    const isTikTokShop = tab.url && (
+        tab.url.includes('tiktokshopglobalselling.com') ||
+        tab.url.includes('tiktokshop.com') ||
+        tab.url.includes('tiktok.com')
+    );
+
+    if (isTikTokShop && changeInfo.status === 'loading') {
+        // 页面开始加载，可能是刷新或导航
+        console.log(`检测到标签页 ${tabId} 正在加载`);
+
+        // 检查是否有正在进行的任务关联到这个标签页
+        const taskState = await getGlobalTaskState();
+        if (taskState && taskState.isProcessing && taskState.tabId === tabId) {
+            console.log('页面刷新时检测到正在进行的任务，停止任务');
+            stopGlobalTask();
+        }
+    }
+});
+
+// 监听标签页移除事件
+chrome.tabs.onRemoved.addListener(async (tabId, removeInfo) => {
+    console.log(`标签页 ${tabId} 被移除`);
+
+    // 检查被移除的标签页是否是正在执行任务的标签页
+    const taskState = await getGlobalTaskState();
+    if (taskState.isProcessing && taskState.tabId === tabId) {
+        console.log(`正在执行任务的标签页 ${tabId} 被关闭，停止任务`);
+        // 停止当前任务
+        stopGlobalTask();
+    }
+});
+
+
 // 添加AES解密函数（适配Go后端加密方式）
 const decryptAES = async (encryptedText) => {
     try {
@@ -1975,6 +1998,14 @@ async function removeTaskOverlay(tabId) {
 
 async function injectTaskOverlay(tabId, msgType) {
     try {
+        // 检查标签页是否存在
+        const tabs = await chrome.tabs.query({active: true});
+        const targetTab = tabs.find(tab => tab.id === tabId);
+        if (!targetTab) {
+            console.warn(`标签页 ${tabId} 不存在`);
+            return;
+        }
+
         // 第一步：先在页面注入消息接收脚本（运行在扩展上下文）
         await chrome.scripting.executeScript({
             target: {tabId: tabId},
@@ -2112,7 +2143,7 @@ async function injectTaskOverlay(tabId, msgType) {
                     stopButton.style.boxShadow = '0 2px 4px rgba(220, 53, 69, 0.2)';
                 };
 
-                // 【修复核心】停止按钮点击事件：通过postMessage向扩展上下文发消息
+                // 停止按钮点击事件：通过postMessage向扩展上下文发消息
                 stopButton.addEventListener('click', () => {
                     // 禁用按钮防止重复点击
                     stopButton.disabled = true;
@@ -2123,7 +2154,7 @@ async function injectTaskOverlay(tabId, msgType) {
 
                     // 监听扩展的响应消息
                     const handleResponse = (event) => {
-                        if (event.source === window && event.data.type === 'stopTaskResponse') {
+                        if (event.source === window && event.data.type === msgType) {
                             // 移除监听器避免内存泄漏
                             window.removeEventListener('message', handleResponse);
 
@@ -2158,6 +2189,6 @@ async function injectTaskOverlay(tabId, msgType) {
         console.log(`已向标签页（ID: ${tabId}）注入遮罩层`);
     } catch (error) {
         console.error('注入遮罩层失败:', error);
-        throw error; // 抛出错误，让主函数处理
+        // 不抛出错误，避免影响主流程
     }
 }

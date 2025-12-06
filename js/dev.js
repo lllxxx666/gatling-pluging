@@ -78,3 +78,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         return true;
     }
 });
+
+document.addEventListener('DOMContentLoaded', async () => {
+    console.log('dev.js DOMContentLoaded');
+    try {
+        const response = await chrome.runtime.sendMessage({ type: "stopGlobalTask" });
+        console.log("检查任务状态成功:", response);
+    } catch (error) {
+        console.error("检查任务状态失败:", error);
+    }
+});
