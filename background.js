@@ -79,11 +79,15 @@ function resetGlobalTaskState() {
     chrome.storage.local.remove('globalTaskState');
 }
 
-function stopGlobalTask() {
+async function stopGlobalTask() {
+    const localGlobalTaskState = await getGlobalTaskState();
+    if (localGlobalTaskState && localGlobalTaskState.tabId) {
+        await removeTaskOverlay(localGlobalTaskState.tabId);
+    }
     updateGlobalTaskState({
         isProcessing: false,    // 是否正在处理中，防止并发问题
         tabId: null,
-    })
+    });
 }
 
 // 从存储中获取最新的searchData
@@ -485,7 +489,7 @@ async function sendMessage(request) {
                             // 关闭标签页
                             chrome.tabs.remove(newTab.id);
                             if (!result.work_status) {
-                                stopGlobalTask();
+                                await stopGlobalTask();
                             }
                             await new Promise(resolve => setTimeout(resolve, 1000));
                             resolve();
@@ -1461,7 +1465,7 @@ async function targetInvitation(request) {
         let creatorList = [] //达人列表
         let nextCreatorBatch = []//预获取达人
         let benchmarkCreatorPageNo = 1 //店铺推广达人分页
-        let benchmarkShopMaxNum = isBenchmarkShop ? request.send_message.message_type.length : 0;//需要查询的最大店铺数量
+        let benchmarkShopMaxNum = isBenchmarkShop ? request.shopData.length : 0;//需要查询的最大店铺数量
         let benchmarkShop = 0//店铺下标
         let benchmarkShopId;//对标店铺id
         let minGMV;
@@ -1849,7 +1853,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             return true;
 
         case "stopSendMessage":
-            stopGlobalTask();
+        case "stopTargetInvitation":
+        case "stopCreatorsCollect":
+        case "stopGlobalTask":
+            stopGlobalTask().then(r => sendResponse(r));
             return true;
 
         case "getProductList":
@@ -1864,23 +1871,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             });
             return true;
 
-        case "stopTargetInvitation": // 添加停止邀约处理
-            stopGlobalTask();
-            return true;
-
         case "creatorsCollect":
             creatorsCollect(request.data).then(result => {
                 sendResponse(result);
             });
             return true;
 
-        case "stopCreatorsCollect":
-            stopGlobalTask();
-            return true;
-
-        case "stopGlobalTask":
-            stopGlobalTask();
-            return true;
     }
 });
 
@@ -1980,7 +1976,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
         const taskState = await getGlobalTaskState();
         if (taskState && taskState.isProcessing && taskState.tabId === tabId) {
             console.log('页面刷新时检测到正在进行的任务，停止任务');
-            stopGlobalTask();
+            await stopGlobalTask();
         }
     }
 });
@@ -1994,7 +1990,7 @@ chrome.tabs.onRemoved.addListener(async (tabId, removeInfo) => {
     if (taskState.isProcessing && taskState.tabId === tabId) {
         console.log(`正在执行任务的标签页 ${tabId} 被关闭，停止任务`);
         // 停止当前任务
-        stopGlobalTask();
+        await stopGlobalTask();
     }
 });
 
