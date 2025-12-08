@@ -637,7 +637,6 @@ async function getCreatorList(tabId, oecSellerId, needCount, msgType) {
     while (allCreators.length < needCount && globalTaskState.currentPage < totalPages + globalTaskState.currentPage) {
         const localGlobalTaskState = await getGlobalTaskState();
         if (!localGlobalTaskState.isProcessing) {
-            console.log("收到停止请求，终止邀约任务");
             const successCount = globalTaskState.successCount
             resetGlobalTaskState();
             await removeTaskOverlay(tabId)
@@ -683,8 +682,22 @@ async function getCreatorList(tabId, oecSellerId, needCount, msgType) {
                 }
 
             } else {
-                // 如果某一页没有数据，跳出循环
-                break;
+                // 添加对success为false情况的处理
+                if (creatorListResponse && !creatorListResponse.success) {
+                    console.error("获取达人列表失败:", creatorListResponse.error);
+                    return {
+                        success: true,
+                        data: {
+                            work_status: false,
+                            msg_type: 'info',
+                            time: getFormattedDate(),
+                            text: creatorListResponse.error
+                        }
+                    };
+                } else {
+                    // 如果某一页没有数据，跳出循环
+                    break;
+                }
             }
 
         } catch (error) {

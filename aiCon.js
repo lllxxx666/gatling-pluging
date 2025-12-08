@@ -155,7 +155,7 @@ async function handleGetCreatorList(data, oecSellerId) {
                 break;
 
             default:
-                throw new Error('不支持的平台域名');
+                throw new Error('请切换到达人广场再次请求');
         }
 
         const creatorReq = {
