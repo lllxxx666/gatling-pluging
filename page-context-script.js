@@ -192,8 +192,8 @@ window.SendImage = async function (imageUrl) {
     if (!sendButton) {
         return {success: true, work_status: true, text: '每周最多可以向未联系达人发送 5 条消息'};
     }
-    if (imageUrl === '') {
-        return {success: true, work_status: true, text: '未检测到您要发送的图片'};
+    if (imageUrl === '' || !imageUrl.startsWith('data:image/')) {
+        return {success: true, work_status: true, text: '未检测到您要发送的有效图片'};
     }
     await window.rpa.sleep(500);
     if (!(await window.rpa.sendImageUrl(imageUrl))) {
