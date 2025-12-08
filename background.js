@@ -1276,13 +1276,25 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
                         }
                     };
 
+                case 16024021:
+                    console.log(`创建失败，邀请中创建者的数量超过了关注者的限制`);
+                    return {
+                        success: true,
+                        data: {
+                            msg_type: 'info',
+                            work_status: true,
+                            text: "创建分组失败，邀请中创建者的数量超过了关注者的限制",
+                            time: getFormattedDate(),
+                        }
+                    };
+
                 default:
                     console.log(`创建失败，请检查参数`);
                     return {
                         success: true,
                         data: {
                             msg_type: 'info',
-                            work_status: false,
+                            work_status: true,
                             text: "创建分组失败，未知错误",
                             time: getFormattedDate(),
                         }
