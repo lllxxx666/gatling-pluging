@@ -127,8 +127,16 @@ window.rpa = {
         return null;
     },
     // 发送图片URL
-    async sendImageUrl(imageBlob) {
+    async sendImageUrl(imageData) {
         try {
+            const base64Data = imageData.replace(/^data:image\/(png|jpeg|jpg);base64,/, '');
+            const binaryString = atob(base64Data);
+            const bytes = new Uint8Array(binaryString.length);
+            for (let i = 0; i < binaryString.length; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            let imageBlob = new Blob([bytes], {type: 'image/png'});
+
             const textareaElement = document.querySelector("textarea");
             const imageFile = new File([imageBlob], new Date().getTime() + ".png", {
                 'type': imageBlob.type || 'image/png'
