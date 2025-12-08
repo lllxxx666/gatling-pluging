@@ -43,10 +43,15 @@ window.addEventListener('message', async (event) => {
         });
 
         console.log(`[dev.js] 收到background响应:`, backgroundResponse);
+        console.log(`[dev.js] 收到background响应:`, message);
+
+        const responseType = (backgroundResponse && backgroundResponse.type) ?
+            `${backgroundResponse.type}Response` :
+            `${message.type}Response`;
 
         // 将background的响应回传给iframe
         targetIframe.contentWindow.postMessage({
-            type: `${message.type}Response`, // 回传类型加Response后缀，如getTiktokTabs -> getTiktokTabsResponse
+            type: responseType, // 回传类型加Response后缀，如getTiktokTabs -> getTiktokTabsResponse
             response: backgroundResponse,
             timestamp: Date.now()
         }, event.origin);
