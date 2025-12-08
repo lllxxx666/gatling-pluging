@@ -1465,7 +1465,7 @@ async function targetInvitation(request) {
         let creatorList = [] //达人列表
         let nextCreatorBatch = []//预获取达人
         let benchmarkCreatorPageNo = 1 //店铺推广达人分页
-        let benchmarkShopMaxNum = isBenchmarkShop ? request.send_message.message_type.length : 0;//需要查询的最大店铺数量
+        let benchmarkShopMaxNum = isBenchmarkShop ? request.shopData.length : 0;//需要查询的最大店铺数量
         let benchmarkShop = 0//店铺下标
         let benchmarkShopId;//对标店铺id
         let minGMV;
