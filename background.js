@@ -46,6 +46,8 @@ let globalTaskState = {
     isProcessing: false,    // 是否正在处理中，防止并发问题
     isPrefetching: false,   // 是否正在预取中，防止并发问题
     tabId: null,
+    sendTabId: null,
+    taskName: null,
 };
 
 // 更新任务状态的函数
@@ -74,6 +76,8 @@ function resetGlobalTaskState() {
         stopRequested: false,
         isPrefetching: false,
         tabId: null,
+        sendTabId: null,
+        taskName: null,
     };
     chrome.storage.local.remove('creatorSearchData');
     chrome.storage.local.remove('globalTaskState');
@@ -84,10 +88,24 @@ async function stopGlobalTask() {
     if (localGlobalTaskState && localGlobalTaskState.tabId) {
         await removeTaskOverlay(localGlobalTaskState.tabId);
     }
+    if (localGlobalTaskState && localGlobalTaskState.sendTabId) {
+        chrome.tabs.remove(localGlobalTaskState.sendTabId);
+    }
+    let returnType;
+    if (localGlobalTaskState && localGlobalTaskState.taskName) {
+        returnType = localGlobalTaskState.taskName
+    }
     updateGlobalTaskState({
         isProcessing: false,    // 是否正在处理中，防止并发问题
         tabId: null,
+        sendTabId: null,
+        taskName: null,
     });
+    return {
+        success: true,
+        type: returnType,
+        data: {msg_type: 'info', time: getFormattedDate(), text: `任务已停止`, work_status: false}
+    };
 }
 
 // 从存储中获取最新的searchData
@@ -290,6 +308,7 @@ async function sendMessage(request) {
         updateGlobalTaskState({
             isProcessing: true,    // 是否正在处理中，防止并发问题
             tabId: tab.id,
+            taskName: 'sendMessage',
         })
 
         // 获取账户信息
@@ -443,11 +462,22 @@ async function sendMessage(request) {
 
             // 打开新标签页
             try {
+                // 在创建标签页之前检查任务状态
+                const localGlobalTaskState = await getGlobalTaskState();
+                if (!localGlobalTaskState.isProcessing) {
+                    console.log("任务已停止，取消打开新标签页");
+                    return; // 直接返回，不继续执行
+                }
+
                 await new Promise((resolve, reject) => {
                     chrome.tabs.create({url: tabUrl}, async (newTab) => {
                         if (chrome.runtime.lastError) {
                             return reject(chrome.runtime.lastError);
                         }
+
+                        updateGlobalTaskState({
+                            sendTabId: newTab.id
+                        })
 
                         try {
 
@@ -1460,6 +1490,7 @@ async function targetInvitation(request) {
         updateGlobalTaskState({
             isProcessing: true,    // 是否正在处理中，防止并发问题
             tabId: tab.id,
+            taskName: 'targetInvitation',
         })
 
         // 获取账户信息
@@ -1700,6 +1731,7 @@ async function creatorsCollect(request) {
         updateGlobalTaskState({
             isProcessing: true,    // 是否正在处理中，防止并发问题
             tabId: tab.id,
+            taskType: 'creatorsCollect',
         })
 
         // 获取账户信息
@@ -1868,7 +1900,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         case "stopTargetInvitation":
         case "stopCreatorsCollect":
         case "stopGlobalTask":
-            stopGlobalTask().then(r => sendResponse(r));
+            stopGlobalTask().then(r => {
+                if (r && r.type) {
+                    sendResponse({...r, type: r.type});
+                } else {
+                    sendResponse(r);
+                }
+            });
             return true;
 
         case "getProductList":
