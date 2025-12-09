@@ -341,7 +341,7 @@ window.sendMessageToCreator = async function (tabId, creatorName, scriptParams) 
                         result = await window.SendImage(messageItem.content);
                     } catch (error) {
                         console.error("发送图片时出错:", error);
-                        result = {success: true, work_status: true, error: '发送图片失败'};
+                        result = {success: true, work_status: true, text: '发送图片失败'};
                     }
                     break;
                 case "goods":
@@ -349,7 +349,7 @@ window.sendMessageToCreator = async function (tabId, creatorName, scriptParams) 
                         result = await window.SendGoodsCard(messageItem);
                     } catch (error) {
                         console.error("发送商品时出错:", error);
-                        result = {success: true, work_status: true, error: '发送商品失败'};
+                        result = {success: true, work_status: true, text: '发送商品失败'};
                     }
                     break;
             }
