@@ -97,6 +97,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             });
             return true;
 
+        case 'initTargetInvitation':
+            handleInitTargetInvitation(request.oec_seller_id).then((response) => {
+                sendResponse({success: true, data: response});
+            }).catch(err => {
+                sendResponse({success: false, error: err.message});
+            });
+            return true;
+
         case 'createInvitationGroup'://创建邀约分组
             handleCreateInvitationGroup(request.data, request.oec_seller_id).then((response) => {
                 sendResponse({success: true, data: response});
@@ -230,6 +238,64 @@ async function handleGetProductList(data, oecSellerId) {
     }
 }
 
+async function handleInitTargetInvitation(oecSellerId){
+    try {
+        const validInviteGroupList = [];
+        const statuses = [
+            { status: 1,  referrer: 'https://affiliate.tiktokshopglobalselling.com/connection/target-invitation?shop_region=US&tab=1' },
+            { status: 2, referrer: 'https://affiliate.tiktokshopglobalselling.com/connection/target-invitation?shop_region=US&tab=2' }
+        ];
+        for (const status of statuses) {
+            let curPage = 1;
+            let hasMore = true;
+
+            while (hasMore) {
+                const data = {
+                    "search_params": {
+                        "query_items": [],
+                        "filter_accept_status": 3
+                    },
+                    "invitation_group_status": status.status,
+                    "page_size": 100,
+                    "cur_page": curPage
+                }
+                const url = `https://affiliate.tiktokshopglobalselling.com/api/v1/oec/affiliate/seller/invitation_group/search?user_language=zh-CN&aid=6556&app_name=i18n_ecom_alliance&device_id=0&fp=verify_miwhwd8x_F7XPoNoe_LJBP_4l6Q_9rBO_En3AUCoq1YMj&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+(Windows+NT+10.0%3B+Win64%3B+x64)+AppleWebKit%2F537.36+(KHTML,+like+Gecko)+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai&oec_seller_id=${oecSellerId}&shop_region=US`;
+
+                // 构造目标邀请请求参数
+                const invitationGroupSearchReq = {
+                    url: url,
+                    method: "POST",
+                    contentType: "application/json",
+                    referrer: status.referrer,
+                    bodyData: JSON.stringify(data)
+                };
+
+                const resultData =await goFetchHandle(invitationGroupSearchReq);
+                if (resultData.code === 0 &&
+                    resultData.data &&
+                    Array.isArray(resultData.data.invitation_list) &&
+                    resultData.data.invitation_list.length > 0) {
+                    // 从返回数据中提取邀请组ID列表
+                    const invitation_list = resultData.data.invitation_list;
+                    const invitation_id_list = invitation_list.map((item) => item.id);
+                    validInviteGroupList.push(...invitation_id_list);
+
+                    // 检查是否还有更多页面
+                    hasMore = resultData.data.has_more;
+                    curPage++;
+                } else {
+                    // 如果没有更多数据，则停止循环
+                    hasMore = false;
+                }
+            }
+        }
+        return validInviteGroupList;
+
+    } catch (error) {
+        console.error('初始化目标邀请失败:', error);
+        throw error;
+    }
+}
 
 async function handleCreateInvitationGroup(data, oecSellerId) {
     console.log(`[aiCon.js] handleCreateInvitationGroup 创建目标邀请:`, data);

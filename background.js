@@ -1450,6 +1450,51 @@ async function inviteCreatorsToGroup(tabId, creatorId, groupId, oecSellerId) {
     }
 }
 
+async function initTargetInvitation(tabId, oecSellerId) {
+    try {
+        const invitationIds = await new Promise((resolve, reject) => {
+            chrome.tabs.sendMessage(tabId, {
+                type: "initTargetInvitation",
+                oec_seller_id: oecSellerId
+            }, (response) => {
+                if (chrome.runtime.lastError) {
+                    reject(chrome.runtime.lastError);
+                } else if (response && response.success) {
+                    resolve(response.data); // 这里应该是包含邀请组 ID 的数组
+                } else {
+                    reject(new Error("初始化失败: " + (response?.error || "未知错误")));
+                }
+            });
+        });
+        console.log('初始化邀约:', invitationIds)
+        if (invitationIds.length > 0) {
+            const data = {
+                invitations: invitationIds, // 使用获取到的 ID 列表
+                shop_id: oecSellerId
+            }
+            const response = await fetch(`https://api.dajia.pro/client/user/creator_collab_log/invalidate`, {
+                method: "PUT",
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${(await getAccountConfig()).accessToken}`, // 使用传入的账户令牌进行认证
+                    'x-client-type': 'web'
+                },
+                body: JSON.stringify(data)
+            });
+            if (!response.ok) {
+                console.error("初始化邀约失败");
+            }
+            const text = await response.text();
+            const responseData = await decryptAES(text);
+            console.log('解密后的初始化邀约:', responseData)
+        }
+
+    } catch (e) {
+        console.error("初始化失败:", e);
+        throw e;
+    }
+}
+
 async function targetInvitation(request) {
     console.log("开始邀约:", request)
     // 数据验证
@@ -1475,9 +1520,12 @@ async function targetInvitation(request) {
         // 获取 tab
         const tab = await getActiveTab();
         if (!tab) {
-            console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
+            console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号，如已登录，请刷新tiktok页面。');
             resetGlobalTaskState();
-            return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
+            return {
+                success: false,
+                error: '请在游览器中打开tiktok页面并登录您需要操作的账号，如已登录，请刷新tiktok页面。'
+            };
         }
 
         updateGlobalTaskState({
@@ -1506,7 +1554,12 @@ async function targetInvitation(request) {
         let benchmarkShopId;//对标店铺id
         let minGMV;
 
+
+        sendToPopup("targetInvitation", `开始创建邀约任务`, true)
         await injectTaskOverlay(tab.id, "stopTargetInvitation")
+        sendToPopup("targetInvitation", `正在初始化邀约任务，请稍等...`, true)
+        await initTargetInvitation(tab.id, oecSellerId)
+        sendToPopup("targetInvitation", `邀约初始化完成`, true)
 
         while (isBenchmarkShop || globalTaskState.successCount < globalTaskState.needSendNum) {
             // 检查是否请求停止
