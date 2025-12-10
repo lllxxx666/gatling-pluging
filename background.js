@@ -1295,7 +1295,6 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
                     };
 
                 case 16024019:
-                    console.log(`创建失败，剩余配额不足，请检查配额`);
                     return {
                         success: true,
                         data: {
@@ -1307,33 +1306,27 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
                     };
 
                 case 16024021:
-                    console.log(`创建失败，邀请中创建者的数量超过了关注者的限制`);
-                    return {
-                        success: true,
-                        data: {
-                            msg_type: 'info',
-                            work_status: true,
-                            text: "创建分组失败，邀请中创建者的数量超过了关注者的限制",
-                            time: getFormattedDate(),
-                        }
-                    };
+                    sendToPopup("targetInvitation", `创建分组失败：邀请中创建者的数量超过了关注者的限制，跳过达人 ${creator.handle.value}，正在尝试下一个达人`, true);
+                    const index16024019 = creatorList.findIndex(c => c.creator_oecuid.value === creatorId);
+                    if (index16024019 > -1) {
+                        creatorList.splice(index16024019, 1);
+                    }
+                    continue;
 
                 default:
-                    console.log(`创建失败，请检查参数`);
-                    return {
-                        success: true,
-                        data: {
-                            msg_type: 'info',
-                            work_status: true,
-                            text: "创建分组失败，未知错误",
-                            time: getFormattedDate(),
-                        }
-                    };
+                    sendToPopup("targetInvitation", `创建分组失败：${result.data?.message || '未知错误'}，跳过达人 ${creator.handle.value}，正在尝试下一个达人`, true);
+                    const indexDefault = creatorList.findIndex(c => c.creator_oecuid.value === creatorId);
+                    if (indexDefault > -1) {
+                        creatorList.splice(indexDefault, 1);
+                    }
             }
 
         } catch (error) {
-            console.warn(`使用达人 ${creator.handle.value} 创建分组失败:`, error.message);
-            // 继续尝试下一个达人
+            sendToPopup("targetInvitation", `创建分组异常：${error}，跳过达人 ${creator.handle.value}，正在尝试下一个达人`, true);
+            const indexError = creatorList.findIndex(c => c.creator_oecuid.value === creatorId);
+            if (indexError > -1) {
+                creatorList.splice(indexError, 1);
+            }
         }
     }
 
