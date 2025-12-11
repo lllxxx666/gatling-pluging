@@ -499,12 +499,12 @@ async function sendMessage(request) {
                                     };
 
                                     //保存私信记录
-                                    await fetch('https://jtldev.ainop.live/client/user/creator_comm_log/add', {
+                                    await fetch('https://api.dajia.pro/client/user/creator_comm_log/add', {
                                         method: 'POST',
                                         headers: {
                                             'Content-Type': 'application/json',
                                             'Authorization': `Bearer ${(await getAccountConfig()).accessToken}`, // 使用传入的账户令牌进行认证
-                                            'x-client-type': 'web'
+                                            // 'x-client-type': 'web'
                                         },
                                         body: JSON.stringify(data)
                                     });
@@ -1121,7 +1121,7 @@ async function prefetchNextCreatorBatch(tabId, oecSellerId, needCount, msgType) 
 async function filterCreators(creatorList, shopId, request, filterType) {
     const storedSearch = await getStoredSearchData();
     let data = {};
-    let url = 'https://jtldev.ainop.live';
+    let url = 'https://api.dajia.pro';
     switch (filterType) {
         case 'invitation_filter'://邀约过滤
             data = {
@@ -1156,7 +1156,7 @@ async function filterCreators(creatorList, shopId, request, filterType) {
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${(await getAccountConfig()).accessToken}`, // 使用传入的账户令牌进行认证
-                'x-client-type': 'web'
+                // 'x-client-type': 'web'
             },
             body: JSON.stringify(data)
         });
@@ -1210,6 +1210,29 @@ async function createInvitationGroup(tabId, data, oecSellerId) {
         });
     } catch (error) {
         console.error("创建分组失败:", error);
+        throw error;
+    }
+}
+
+async function resolveInvitationGroup(tabId, data, oecSellerId) {
+    try {
+        return await new Promise((resolve, reject) => {
+            chrome.tabs.sendMessage(tabId, {
+                    data: data,
+                    type: "resolveInvitationGroup",
+                    oec_seller_id: oecSellerId
+                }, (response) => {
+                    if (chrome.runtime.lastError) {
+                        reject(chrome.runtime.lastError);
+                    } else if (response && response.success) {
+                        resolve(response.data);
+                    } else {
+                    }
+                }
+            )
+        })
+    } catch (error) {
+        console.error("解析分组失败:", error);
         throw error;
     }
 }
@@ -1276,11 +1299,35 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
                             data: {work_status: true, invitation_id: invitationId, creator_list: creatorList}
                         };
                     } else {
-                        const indexInOriginal = creatorList.findIndex(c => c.creator_oecuid.value === creatorId);
-                        if (indexInOriginal > -1) {
-                            creatorList.splice(indexInOriginal, 1);
+                        if (result.data && result.data.conflict_list && Array.isArray(result.data.conflict_list)) {
+                            for (const conflict of result.data.conflict_list) {
+                                const resolveData = {
+                                    "resolve_type": 1,  // 根据API要求设置resolve_type
+                                    "group_pair": [{
+                                        "invitation_group_id": conflict.id,  // 冲突的邀约组ID
+                                        "creator_id": conflict.creator_id_list[0].base_info.creator_oec_id  // 达人ID
+                                    }]
+                                };
+
+                                try {
+                                    await resolveInvitationGroup(tabId, resolveData, oecSellerId);
+                                    console.log(`成功解决邀约冲突，邀约组ID: ${conflict.id}`);
+                                } catch (resolveError) {
+                                    console.error(`解决邀约冲突失败，邀约组ID: ${conflict.id}`, resolveError);
+                                }
+                            }
+                            // 解决冲突后重新尝试创建分组
+                            console.log(`解决冲突后重新尝试创建分组`);
+                            i--; // 重新尝试当前达人
+                            continue;
+                        } else {
+                            // 如果没有冲突列表，按照原来的逻辑处理
+                            const indexInOriginal = creatorList.findIndex(c => c.creator_oecuid.value === creatorId);
+                            if (indexInOriginal > -1) {
+                                creatorList.splice(indexInOriginal, 1);
+                            }
+                            continue;
                         }
-                        continue;
                     }
 
                 case 98001004:
@@ -1313,6 +1360,17 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
                     }
                     continue;
 
+                case 50001702:  // 添加对50001702错误码的处理
+                    return {
+                        success: true,
+                        data: {
+                            msg_type: 'info',
+                            work_status: false,
+                            text: "创建分组失败：目标邀约包含不可用的产品",
+                            time: getFormattedDate(),
+                        }
+                    };
+
                 default:
                     sendToPopup("targetInvitation", `创建分组失败：${result.data?.message || '未知错误'}，跳过达人 ${creator.handle.value}，正在尝试下一个达人`, true);
                     const indexDefault = creatorList.findIndex(c => c.creator_oecuid.value === creatorId);
@@ -1336,91 +1394,6 @@ async function createInvitationGroupWithRetry(tabId, invitationGroupData, oecSel
     };
 }
 
-async function handleInviteResult(inviteResult, creator, invitationId, oecSellerId, invitationNum, request, tabId) {
-    if (inviteResult && inviteResult.code === 0) {
-        let data = {};
-
-        // 成功邀请的情况
-        if (inviteResult.data && inviteResult.data.success_cnt && inviteResult.data.success_cnt > 0) {
-            // 更新计数
-            globalTaskState.successCount++;
-            data = {
-                "invitation_id": invitationId,
-                "shop_id": oecSellerId,
-                "creators": [oecSellerId],
-                "products": request.invitation_group.product_list.map(product => product.product_id)
-            };
-        }
-        // 已经邀约过的情况 (conflict_cnt > 0)
-        else if (inviteResult.data && inviteResult.data.conflict_cnt && inviteResult.data.conflict_cnt > 0) {
-            // 添加边界检查
-            if (inviteResult.data.conflict_list && inviteResult.data.conflict_list.length > 0) {
-                const conflictItem = inviteResult.data.conflict_list[0];
-                data = {
-                    "invitation_id": conflictItem.id,
-                    "shop_id": oecSellerId,
-                    "creators": conflictItem.creator_id_list ?
-                        conflictItem.creator_id_list.map(creator => creator.base_info?.creator_oec_id).filter(id => id) : [],
-                    "products": conflictItem.product_list ?
-                        conflictItem.product_list.map(product => product.product_id).filter(id => id) : []
-                };
-            } else {
-                // 如果没有冲突列表项，使用默认值
-                data = {
-                    "invitation_id": invitationId,
-                    "shop_id": oecSellerId,
-                    "creators": [oecSellerId],
-                    "products": request.invitation_group.product_list.map(product => product.product_id)
-                };
-            }
-            console.log(`达人 ${creator.handle.value} 已经被邀约过，跳过`);
-            sendToPopup("targetInvitation", `达人 ${creator.handle.value} 已经被邀约过，跳过`, true);
-        }
-
-        if (Object.keys(data).length > 0) {
-            const response = await fetch('https://jtldev.ainop.live/client/user/creator_collab_log', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${(await getAccountConfig()).accessToken}`, // 使用传入的账户令牌进行认证
-                    'x-client-type': 'web'
-                },
-                body: JSON.stringify(data)
-            });
-
-            if (!response.ok) {
-                console.error(`保存分组信息到服务器失败: ${response.status} ${response.statusText}`);
-            }
-
-            const text = await response.text();
-
-            try {
-                const decryptedData = await decryptAES(text);
-                console.log('解密后的数据:', decryptedData)
-                // if (decryptedData !== text && decryptedData.code === 200 &&
-                //     decryptedData.data && Array.isArray(decryptedData.data.filtered)) {
-                //     const filteredCreators = creatorList.filter(creator =>
-                //         decryptedData.data.filtered.includes(creator.creator_oecuid.value)
-                //     );
-                //     return filteredCreators;
-                // } else {
-                //     console.warn('解密后数据格式不正确，返回所有达人');
-                //     return creatorList;
-                // }
-            } catch (decryptError) {
-                console.warn('解密失败，返回原文本:', text);
-                // return creatorList;
-            }
-        }
-    } else if (inviteResult && inviteResult.code === 16024021) {
-        sendToPopup("targetInvitation", `邀请达人 ${creator.handle.value} 失败：邀请中创建者的数量超过了关注者的限制`, true);
-    }
-    // 其他错误情况
-    else if (inviteResult && inviteResult.code !== 98001004) {
-        console.error(`邀请达人 ${creator.handle.value} 出现未知错误:`, inviteResult);
-        sendToPopup("targetInvitation", `邀请达人 ${creator.handle.value} 出现未知错误:${inviteResult}`, true);
-    }
-}
 
 // 邀约达人到指定分组
 async function inviteCreatorsToGroup(tabId, creatorId, groupId, oecSellerId) {
@@ -1450,6 +1423,51 @@ async function inviteCreatorsToGroup(tabId, creatorId, groupId, oecSellerId) {
     }
 }
 
+async function initTargetInvitation(tabId, oecSellerId) {
+    try {
+        const invitationIds = await new Promise((resolve, reject) => {
+            chrome.tabs.sendMessage(tabId, {
+                type: "initTargetInvitation",
+                oec_seller_id: oecSellerId
+            }, (response) => {
+                if (chrome.runtime.lastError) {
+                    reject(chrome.runtime.lastError);
+                } else if (response && response.success) {
+                    resolve(response.data); // 这里应该是包含邀请组 ID 的数组
+                } else {
+                    reject(new Error("初始化失败: " + (response?.error || "未知错误")));
+                }
+            });
+        });
+        console.log('初始化邀约:', invitationIds)
+        if (invitationIds.length > 0) {
+            const data = {
+                invitations: invitationIds, // 使用获取到的 ID 列表
+                shop_id: oecSellerId
+            }
+            const response = await fetch(`https://api.dajia.pro/client/user/creator_collab_log/invalidate`, {
+                method: "PUT",
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${(await getAccountConfig()).accessToken}`, // 使用传入的账户令牌进行认证
+                    // 'x-client-type': 'web'
+                },
+                body: JSON.stringify(data)
+            });
+            if (!response.ok) {
+                console.error("初始化邀约失败");
+            }
+            const text = await response.text();
+            const responseData = await decryptAES(text);
+            console.log('解密后的初始化邀约:', responseData)
+        }
+
+    } catch (e) {
+        console.error("初始化失败:", e);
+        throw e;
+    }
+}
+
 async function targetInvitation(request) {
     console.log("开始邀约:", request)
     // 数据验证
@@ -1475,9 +1493,12 @@ async function targetInvitation(request) {
         // 获取 tab
         const tab = await getActiveTab();
         if (!tab) {
-            console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号');
+            console.warn('请在游览器中打开tiktok页面并登录您需要操作的账号，如已登录，请刷新tiktok页面。');
             resetGlobalTaskState();
-            return {success: false, error: '请在游览器中打开tiktok页面并登录您需要操作的账号'};
+            return {
+                success: false,
+                error: '请在游览器中打开tiktok页面并登录您需要操作的账号，如已登录，请刷新tiktok页面。'
+            };
         }
 
         updateGlobalTaskState({
@@ -1506,7 +1527,12 @@ async function targetInvitation(request) {
         let benchmarkShopId;//对标店铺id
         let minGMV;
 
+
+        sendToPopup("targetInvitation", `开始创建邀约任务`, true)
         await injectTaskOverlay(tab.id, "stopTargetInvitation")
+        sendToPopup("targetInvitation", `正在初始化邀约任务，请稍等...`, true)
+        await initTargetInvitation(tab.id, oecSellerId)
+        sendToPopup("targetInvitation", `邀约初始化完成`, true)
 
         while (isBenchmarkShop || globalTaskState.successCount < globalTaskState.needSendNum) {
             // 检查是否请求停止
@@ -1646,12 +1672,17 @@ async function targetInvitation(request) {
                 const inviteResult = await inviteCreatorsToGroup(tab.id, creatorId, invitationId, oecSellerId)
                 console.log(`邀请结果:`, inviteResult)
 
-                // 处理邀请结果
-                await handleInviteResult(inviteResult, creator, invitationId, oecSellerId, invitationNum, request, tab.id);
-
                 // 更新邀请计数
                 if (inviteResult && inviteResult.code === 0) {
+                    let data = {};
                     if (inviteResult.data && inviteResult.data.success_cnt && inviteResult.data.success_cnt > 0) {
+                        globalTaskState.successCount++;
+                        data = {
+                            "invitation_id": invitationId,
+                            "shop_id": oecSellerId,
+                            "creators": [oecSellerId],
+                            "products": request.invitation_group.product_list.map(product => product.product_id)
+                        };
                         invitationNum++;
                         sendToPopup("targetInvitation", `成功邀请达人: ${creator.handle.value} 到分组: ${invitationId}`, true)
                         sendToPopup("targetInvitation", `总邀请成功数量: ${globalTaskState.successCount}/${isBenchmarkShop ? '∞' : globalTaskState.needSendNum}`, true)
@@ -1659,17 +1690,62 @@ async function targetInvitation(request) {
                         console.log(`成功邀请达人: ${creator.handle.value} 到分组: ${invitationId}`)
                         console.log(`总邀请成功数量: ${globalTaskState.successCount}/${isBenchmarkShop ? '∞' : globalTaskState.needSendNum}`)
                         console.log(`当前分组已邀请数量: ${invitationNum}/50`)
-                    }
-                }
+                    } else if (inviteResult.data && inviteResult.data.conflict_list && Array.isArray(inviteResult.data.conflict_list)) {
+                        for (const conflict of inviteResult.data.conflict_list) {
+                            const resolveData = {
+                                "resolve_type": 1,  // 根据API要求设置resolve_type
+                                "group_pair": [{
+                                    "invitation_group_id": conflict.id,  // 冲突的邀约组ID
+                                    "creator_id": conflict.creator_id_list[0].base_info.creator_oec_id  // 达人ID
+                                }]
+                            };
 
-                // 分组满了的情况
-                if (inviteResult && inviteResult.code === 98001004) {
+                            try {
+                                await resolveInvitationGroup(tabId, resolveData, oecSellerId);
+                                console.log(`成功解决邀约冲突，邀约组ID: ${conflict.id}`);
+                            } catch (resolveError) {
+                                console.error(`解决邀约冲突失败，邀约组ID: ${conflict.id}`, resolveError);
+                            }
+                        }
+                        creatorList.unshift(creator);
+                    }
+
+                    if (Object.keys(data).length > 0) {
+                        const response = await fetch('https://api.dajia.pro/client/user/creator_collab_log', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${(await getAccountConfig()).accessToken}`, // 使用传入的账户令牌进行认证
+                                // 'x-client-type': 'web'
+                            },
+                            body: JSON.stringify(data)
+                        });
+
+                        if (!response.ok) {
+                            console.error(`保存分组信息到服务器失败: ${response.status} ${response.statusText}`);
+                        }
+
+                        const text = await response.text();
+
+                        try {
+                            const decryptedData = await decryptAES(text);
+                            console.log('解密后的数据:', decryptedData)
+                        } catch (decryptError) {
+                            console.warn('解密失败，返回原文本:', text);
+                        }
+                    }
+                } else if (inviteResult && inviteResult.code === 16024021) {
+                    sendToPopup("targetInvitation", `邀请达人 ${creator.handle.value} 失败：邀请中创建者的数量超过了关注者的限制`, true);
+                } else if (inviteResult && inviteResult.code === 98001004) {
                     console.log(`当前分组已满，需要创建新分组`)
                     sendToPopup("targetInvitation", `当前分组已满，等待创建新分组`, true)
                     // 设置invitationId为null，下次循环会创建新分组
                     invitationId = null;
                     // 将当前达人重新放回队列开头，以便在新分组中邀请
                     creatorList.unshift(creator);
+                } else {
+                    console.error(`邀请达人 ${creator.handle.value} 出现未知错误:`, inviteResult);
+                    sendToPopup("targetInvitation", `邀请达人 ${creator.handle.value} 出现未知错误:${inviteResult}`, true);
                 }
 
             } catch (error) {
