@@ -1701,7 +1701,7 @@ async function targetInvitation(request) {
                             };
 
                             try {
-                                await resolveInvitationGroup(tabId, resolveData, oecSellerId);
+                                await resolveInvitationGroup(tab.id, resolveData, oecSellerId);
                                 console.log(`成功解决邀约冲突，邀约组ID: ${conflict.id}`);
                             } catch (resolveError) {
                                 console.error(`解决邀约冲突失败，邀约组ID: ${conflict.id}`, resolveError);
