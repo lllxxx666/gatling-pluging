@@ -113,6 +113,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             });
             return true;
 
+        case 'resolveInvitationGroup':
+            handleResolveInvitationGroup(request.data, request.oec_seller_id).then((response) => {
+                sendResponse({success: true, data: response});
+            }).catch(err => {
+                sendResponse({success: false, error: err.message});
+            });
+            return true;
+
         case 'getRecommendedCreators'://获取邀约的推荐达人
             handleGetRecommendedCreators(request.oec_seller_id, request.page).then((response) => {
                 sendResponse({success: true, data: response});
@@ -313,6 +321,25 @@ async function handleCreateInvitationGroup(data, oecSellerId) {
         return await goFetchHandle(invitationReq);
 
     } catch (error) {
+        console.error('获取邀请链接失败:', error);
+        throw error;
+    }
+}
+
+async function handleResolveInvitationGroup(data,oecSellerId) {
+    try {
+        // 构造解决邀约冲突请求参数
+        const resolveReq = {
+            url: `https://affiliate.tiktokshopglobalselling.com/api/v1/oec/affiliate/seller/invitation_group/conflict_check/resolve?user_language=zh-CN&aid=6556&app_name=i18n_ecom_alliance&device_id=0&device_platform=web&cookie_enabled=true&screen_width=2560&screen_height=1440&browser_language=zh-CN&browser_platform=Win32&browser_name=Mozilla&browser_version=5.0+(Windows+NT+10.0%3B+Win64%3B+x64)+AppleWebKit%2F537.36+(KHTML,+like+Gecko)+Chrome%2F142.0.0.0+Safari%2F537.36&browser_online=true&timezone_name=Asia%2FShanghai&oec_seller_id=${oecSellerId}&shop_region=US`,
+            method: "POST",
+            contentType: "application/json",
+            referrer: `https://affiliate.tiktokshopglobalselling.com/connection/target-invitation/edit?enter_from=target_invitation_detail_page&enter_collapse=target_select_creators&enter_method=edit_creators&shop_region=US`,
+            bodyData: JSON.stringify(data)
+        };
+
+        return await goFetchHandle(resolveReq);
+    }
+    catch (error) {
         console.error('获取邀请链接失败:', error);
         throw error;
     }
